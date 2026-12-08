@@ -491,6 +491,7 @@
     if (pinnedSceneId && !getScene(pinnedSceneId)) pinnedSceneId = null;
     if (hoveredSceneId && !getScene(hoveredSceneId)) hoveredSceneId = null;
     if (connectSourceId && !getScene(connectSourceId)) cancelConnectionMode();
+    if (selectedConnectionId && !(mapData.connections || []).some(connection => connection.id === selectedConnectionId)) selectedConnectionId = null;
     render();
   }
 
@@ -899,6 +900,8 @@
 
   function startConnectionMode() {
     reorderMode = false;
+    pinnedSceneId = null;
+    hoveredSceneId = null;
     connectMode = true;
     connectSourceId = null;
     selectedConnectionId = null;
