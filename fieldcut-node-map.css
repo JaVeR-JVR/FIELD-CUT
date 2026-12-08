@@ -47,6 +47,10 @@
 .dmap-node.is-dimmed{opacity:.32}
 .dmap-node.is-drop-target{outline:2px solid #e7a2b0;outline-offset:4px}
 .dmap-node-top{display:flex;align-items:center;gap:7px;height:19px}
+.dmap-node-order{display:flex;align-items:center;gap:2px}
+.dmap-node-order-btn{width:18px;height:18px;padding:0;border:1px solid #443733;background:#1a1514;color:#c9b8af;font:10px var(--mono);line-height:1;cursor:pointer}
+.dmap-node-order-btn:hover:not(:disabled){border-color:#e7a2b0;background:#281a1c;color:#f4c2cb}
+.dmap-node-order-btn:disabled{opacity:.25;cursor:not-allowed}
 .dmap-node-index{color:#e7a2b0;font:8px var(--mono);letter-spacing:.1em}
 .dmap-node-dot{width:5px;height:5px;margin-left:auto;border-radius:50%;background:var(--node-accent,#5a4b45);box-shadow:0 0 0 2px #ffffff10}
 .dmap-node-menu{width:22px;height:20px;padding:0;border:0;background:transparent;color:#897a72;font:13px var(--mono);cursor:pointer}
