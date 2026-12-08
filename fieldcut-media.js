@@ -311,7 +311,7 @@
   });
   document.addEventListener('dragstart', event => {
     const card = event.target.closest('[data-media-card]');
-    if (!card || event.target.closest('button')) return;
+    if (!card || event.target.closest('.media-add,.media-select')) return;
     const id = card.dataset.mediaCard;
     event.dataTransfer.setData('application/x-fieldcut-media', id);
     event.dataTransfer.setData('text/plain', id);
