@@ -1,0 +1,234 @@
+/* FIELD CUT / RU-EN interface switch. Keeps user-entered names and media metadata untouched. */
+(() => {
+  'use strict';
+  const KEY = 'field-cut-lang';
+  const translations = {
+    'Инициализация локальной монтажной доски…': 'Initializing local edit board…',
+    'Вернуться на сайт JaVeR / JVR': 'Return to the JaVeR / JVR homepage',
+    'Локальная монтажная доска для расстановки кадров, сборки сцен и подготовки плана монтажа. Фотографии остаются в твоём браузере — репозиторий хранит только сам инструмент.': 'A local-first visual edit board for arranging frames, building scenes and preparing edit plans. Your photos stay in your browser — this repository hosts only the tool.',
+    'Название проекта': 'Project name',
+    '＋ Фото': '＋ Photos',
+    '＋ Видео': '＋ Video',
+    '＋ Папка': '＋ Folder',
+    '↥ Открыть проект': '↥ Open project',
+    'Очистить проект': 'Clear project',
+    '↓ Сохранить как': '↓ Save as',
+    'Разделы': 'Sections',
+    '01 / КАДРЫ': '01 / MEDIA',
+    '02 / МОНТАЖ': '02 / TIMELINE',
+    'DROP MEDIA / папки, фото и видео': 'DROP MEDIA / folders, photos and videos',
+    'Файлы останутся на этом устройстве': 'Files stay on this device',
+    'Библиотека кадров': 'Media library',
+    'Добавляй фото и видео, целые папки или перетаскивай медиа сюда. Всё обрабатывается локально в браузере.': 'Add photos, videos or entire folders, or drag media here. Everything is processed locally in your browser.',
+    'Поиск по имени, камере, таймкоду…': 'Search by filename, camera or timecode…',
+    'Фильтр камеры': 'Camera filter',
+    'Все камеры': 'All cameras',
+    'Отметить выделение': 'Select media',
+    'Завершить выделение': 'Finish selection',
+    'Куда добавить кадры': 'Add shots to',
+    'В план (+0)': 'Add to plan (+0)',
+    'MEDIA BINS / ПАПКИ ПРОЕКТА': 'MEDIA BINS / PROJECT FOLDERS',
+    'Создавай папки как bins в DaVinci Resolve. Перетаскивай кадры или перемещай выбранное.': 'Create folders like bins in DaVinci Resolve. Drag shots or move selected media.',
+    'Папки медиатеки': 'Media folders',
+    '＋ Новая папка': '＋ New folder',
+    'Переименовать': 'Rename',
+    'Удалить': 'Delete',
+    'ПЕРЕМЕСТИТЬ ВЫБРАННОЕ': 'MOVE SELECTED',
+    'Целевая папка': 'Destination folder',
+    'Без папки': 'Unfiled',
+    'Переместить': 'Move',
+    'Извлечение кадров из видео': 'Video frame extraction',
+    'Извлечь кадры из видео': 'Extract frames from video',
+    'Выбери один или несколько видеофайлов.': 'Choose one or more video files.',
+    'ИНТЕРВАЛ КАДРОВ': 'FRAME INTERVAL',
+    'Кадры будут созданы локально и добавлены в выбранную папку.': 'Frames will be generated locally and added to the selected folder.',
+    'Извлечь кадры': 'Extract frames',
+    'Отменить': 'Cancel',
+    'Файлы не загружаются на сервер. Для страховки регулярно экспортируй проект.': 'Files are not uploaded to a server. Export your project regularly as a backup.',
+    'Библиотека пока пустая': 'The media library is empty',
+    'Добавь фотографии или целую папку, чтобы начать собирать монтаж.': 'Add photos or an entire folder to start building your edit.',
+    '02 / ASSEMBLY TIMELINE': '02 / ASSEMBLY TIMELINE',
+    'Монтажная последовательность': 'Edit timeline',
+    'Каждая сцена — отдельная горизонтальная дорожка. Перетаскивай кадры между сценами и меняй порядок самих сцен.': 'Each scene is a separate horizontal track. Drag shots between scenes and rearrange the scenes themselves.',
+    '＋ Новая сцена': '＋ New scene',
+    '↻ Найти папку': '↻ Relink folder',
+    '↻ Выбрать фото': '↻ Relink photos',
+    '↓ Скрипт восстановления': '↓ Recovery script',
+    'Удерживай ⠿ и перетащи кадр или сцену. На телефоне дорожки листаются вбок.': 'Hold ⠿ and drag a shot or scene. On mobile, tracks scroll sideways.',
+    'Очистить план': 'Clear timeline',
+    'Сцена готова к сборке': 'Scene ready for editing',
+    'Добавь кадры из библиотеки или создай несколько сцен.': 'Add shots from the library or create several scenes.',
+    'FIELD CUT — независимый инструмент для личной сборки монтажных планов. Статический сайт без аккаунта, сервера, аналитики и загрузки пользовательских фотографий на GitHub.': 'FIELD CUT is an independent tool for building edit plans. A static website with no account, server, analytics or upload of user photos to GitHub.',
+    'Очистить проект?': 'Clear project?',
+    'Будут удалены монтажный план, папки проекта и все импортированные медиафайлы из локального хранилища этого браузера. Это действие нельзя отменить.': 'The edit timeline, project folders and all imported media in this browser’s local storage will be deleted. This action cannot be undone.',
+    'Да, очистить проект': 'Yes, clear project',
+    'Сохранить монтажный план': 'Save edit plan',
+    'JSON нужен для полного восстановления проекта. Остальные форматы — для передачи плана и дальнейшей работы.': 'JSON is required to fully restore a project. The other formats are for sharing the edit plan and continuing work.',
+    'Проект, сцены, порядок кадров, заметки и метаданные. Без самих изображений.': 'Project, scenes, shot order, notes and metadata. Images are not included.',
+    'Структурированный план со сценами и таблицами для импорта в Notion.': 'A structured plan with scenes and tables for importing into Notion.',
+    'Обычный текстовый документ без форматирования.': 'A plain text document without formatting.',
+    'Кадры и метаданные для Excel, Numbers или Google Sheets.': 'Shots and metadata for Excel, Numbers or Google Sheets.',
+    'Экспорт PDF пока работает нестабильно и требует доработки.': 'PDF export is still unstable and needs further work.',
+    'Скачать Python recovery': 'Download Python recovery',
+    'Закрыть': 'Close',
+    'Кадр': 'Shot',
+    'Имя файла': 'Filename',
+    'Камера': 'Camera',
+    'Исходное видео': 'Source video',
+    'Таймкод': 'Timecode',
+    'Размер кадра': 'Frame size',
+    'Заметка к монтажу': 'Edit note',
+    'Оригинальный путь': 'Original path',
+    'Сохранить': 'Save',
+    'Отмена': 'Cancel',
+    'Добавить в план': 'Add to timeline',
+    'Без имени': 'Unnamed',
+    'Источник отсутствует': 'Source missing',
+    'Нет метаданных': 'No metadata',
+    'Перенести в другую сцену…': 'Move to another scene…',
+    'Переместить кадр': 'Move shot',
+    'Название сцены': 'Scene name',
+    'План пока пустой': 'The timeline is empty',
+    'Создай сцену, чтобы начать монтаж.': 'Create a scene to start editing.',
+    'ПЕРЕТАЩИ КАДР СЮДА': 'DRAG A SHOT HERE',
+    'ИЛИ ДОБАВЬ ИЗ БИБЛИОТЕКИ': 'OR ADD IT FROM THE LIBRARY',
+    '＋ Выбрать кадры для сцены': '＋ Choose shots for this scene',
+    'Ничего не найдено': 'No results found',
+    'Попробуй изменить поисковый запрос или фильтр.': 'Try changing your search query or filter.',
+    'Добавь фотографии или папку с кадрами.': 'Add photos or a folder of shots.',
+    '＋ Добавить фотографии': '＋ Add photos',
+    'Показать ещё ': 'Show more ',
+    ' осталось': ' remaining',
+    'ВСЕ МЕДИА': 'ALL MEDIA',
+    'БЕЗ ПАПКИ': 'UNFILED',
+    'Подходящие изображения не найдены': 'No supported images found',
+    'В выбранной папке нет изображений': 'No images in the selected folder',
+    'Нет отсутствующих изображений для восстановления': 'There are no missing images to relink',
+    'Проект открыт. Для возврата фотографий нажми «Найти фото» и выбери исходную папку.': 'Project opened. To restore photos, choose “Relink photos” and select the original folder.',
+    'Метаданные сохранены': 'Metadata saved',
+    'Проект полностью очищен': 'Project cleared',
+    'Новая сцена добавлена': 'New scene added',
+    'В проекте должна остаться хотя бы одна сцена': 'At least one scene must remain in the project',
+    'Не удалось очистить проект: ': 'Could not clear the project: ',
+    'Локальное хранилище недоступно': 'Local storage unavailable',
+    'Открой сайт через HTTPS (GitHub Pages) или другой современный браузер.': 'Open the site over HTTPS (GitHub Pages) or use another modern browser.',
+    'Папка с таким названием уже существует': 'A folder with this name already exists',
+    'LOCAL STORAGE UNAVAILABLE': 'LOCAL STORAGE UNAVAILABLE',
+    'Сначала останови извлечение видео.': 'Stop video extraction before clearing the project.'
+  };
+  const patterns = [
+    [/^Создана папка проекта: /, 'Project folder created: '],
+    [/^Добавлено /, 'Added '],
+    [/ошибок: /g, ' errors: '],
+    [/^Восстановлено (\d+) из (\d+)/, 'Restored $1 of $2'],
+    [/^Создана папка проекта:/, 'Project folder created:'],
+    [/^Не удалось открыть локальное хранилище: /, 'Could not open local storage: '],
+    [/^Не удалось открыть проект: /, 'Could not open project: '],
+    [/^Не удалось прочитать перетащенные файлы: /, 'Could not read dropped files: '],
+    [/^Не удалось создать папку: /, 'Could not create folder: '],
+    [/^Остановлено\. /, 'Stopped. '],
+    [/^Готово\. /, 'Done. '],
+    [/^Сохранено кадров: /, 'Frames saved: '],
+    [/^Проблемы: /, 'Issues: '],
+    [/^В очереди: /, 'Queued: '],
+    [/^В очереди ещё /, 'Still queued: '],
+    [/^Пропущено неподдерживаемых файлов: /, 'Unsupported files skipped: '],
+    [/^Импорт фотографий: /, 'Importing photos: '],
+    [/^Извлечено кадров: /, 'Frames extracted: '],
+    [/^Перемещено кадров: /, 'Shots moved: '],
+    [/^Камера А$/, 'Camera A'],
+    [/^Камера B$/, 'Camera B']
+  ];
+  const skipped = 'SCRIPT,STYLE,TEXTAREA,INPUT,SELECT,OPTION';
+  const protectedSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.timeline-note,.scene-title,.project-name,.footer-name,.brand-name';
+  const originals = new WeakMap();
+  const rendered = new WeakMap();
+  const attrOriginals = new WeakMap();
+  const attrRendered = new WeakMap();
+  let lang = 'ru';
+
+  function getOriginal(node) {
+    const current = node.nodeValue || '';
+    let original = originals.get(node);
+    if (original === undefined || (rendered.has(node) && rendered.get(node) !== current)) {
+      original = current;
+      originals.set(node, original);
+    }
+    return original;
+  }
+  function translate(value) {
+    if (lang !== 'en') return value;
+    const trimmed = value.trim();
+    if (!trimmed) return value;
+    let result = translations[trimmed];
+    if (result === undefined) {
+      result = trimmed;
+      for (const [pattern, replacement] of patterns) result = result.replace(pattern, replacement);
+      if (result === trimmed) return value;
+    }
+    const lead = value.match(/^\s*/)?.[0] || '';
+    const tail = value.match(/\s*$/)?.[0] || '';
+    return lead + result + tail;
+  }
+  function processText(node) {
+    if (!node || node.nodeType !== Node.TEXT_NODE) return;
+    const parent = node.parentElement;
+    if (!parent || parent.closest(skipped) || parent.closest(protectedSelectors)) return;
+    const original = getOriginal(node);
+    const next = translate(original);
+    if (node.nodeValue !== next) {
+      rendered.set(node, next);
+      node.nodeValue = next;
+    } else rendered.set(node, node.nodeValue);
+  }
+  const attrNames = ['placeholder','aria-label','title'];
+  function processAttributes(el) {
+    if (!el || el.nodeType !== Node.ELEMENT_NODE || el.closest(protectedSelectors)) return;
+    let originalsForEl = attrOriginals.get(el);
+    if (!originalsForEl) { originalsForEl = {}; attrOriginals.set(el, originalsForEl); }
+    let renderedForEl = attrRendered.get(el);
+    if (!renderedForEl) { renderedForEl = {}; attrRendered.set(el, renderedForEl); }
+    for (const name of attrNames) {
+      if (!el.hasAttribute(name)) continue;
+      const current = el.getAttribute(name);
+      if (originalsForEl[name] === undefined || (renderedForEl[name] !== undefined && renderedForEl[name] !== current)) originalsForEl[name] = current;
+      const next = translate(originalsForEl[name]);
+      if (current !== next) { renderedForEl[name] = next; el.setAttribute(name, next); }
+      else renderedForEl[name] = current;
+    }
+  }
+  function scan(root) {
+    if (!root) return;
+    if (root.nodeType === Node.TEXT_NODE) { processText(root); return; }
+    if (root.nodeType !== Node.ELEMENT_NODE && root !== document) return;
+    if (root.nodeType === Node.ELEMENT_NODE) processAttributes(root);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) processText(node);
+    if (root.querySelectorAll) root.querySelectorAll('*').forEach(processAttributes);
+  }
+  function applyLanguage(next) {
+    lang = next === 'en' ? 'en' : 'ru';
+    document.documentElement.lang = lang;
+    scan(document.body);
+    const toggle = document.getElementById('langToggle');
+    if (toggle) {
+      toggle.textContent = lang === 'en' ? 'EN / RU' : 'RU / EN';
+      toggle.setAttribute('aria-label', lang === 'en' ? 'Switch to Russian' : 'Switch to English');
+    }
+    try { localStorage.setItem(KEY, lang); } catch (_) {}
+  }
+  const toggle = document.getElementById('langToggle');
+  try { lang = localStorage.getItem(KEY) === 'en' ? 'en' : 'ru'; } catch (_) { lang = 'ru'; }
+  if (toggle) toggle.addEventListener('click', () => applyLanguage(lang === 'en' ? 'ru' : 'en'));
+  applyLanguage(lang);
+
+  const observer = new MutationObserver(records => {
+    for (const record of records) {
+      if (record.type === 'characterData') processText(record.target);
+      for (const node of record.addedNodes || []) scan(node);
+    }
+  });
+  observer.observe(document.body, {subtree:true, childList:true, characterData:true});
+  window.FIELD_CUT_I18N = {getLanguage: () => lang, applyLanguage};
+})();
