@@ -211,6 +211,7 @@
     'Такая связь уже существует.': 'This connection already exists.',
     'Связь сохранена.': 'Connection saved.',
     'Связь удалена.': 'Connection deleted.',
+    'Отброшено некорректных связей: ': 'Invalid connections discarded: ',
     'Уменьшить масштаб': 'Zoom out',
     'Увеличить масштаб': 'Zoom in',
     'ПРОБЕЛ + ПЕРЕТАСКИВАНИЕ / СРЕДНЯЯ КНОПКА · CTRL/CMD + КОЛЕСО': 'SPACE + DRAG / MIDDLE MOUSE · CTRL/CMD + WHEEL',
