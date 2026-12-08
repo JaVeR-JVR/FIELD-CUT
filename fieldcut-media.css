@@ -48,3 +48,10 @@
   .drop-overlay{inset:5px}
 }
 @media(prefers-reduced-motion:reduce){.bin-chip,.extract-progress-bar,.drop-overlay{transition:none}}
+
+/* FIELD CUT / refinement pass */
+.beta-tag{display:inline-block;margin-left:5px;padding:2px 5px;border:1px solid #8b5a4f;color:#e5a19a;font:7px var(--mono);letter-spacing:.1em;vertical-align:2px}
+.confirm-dialog{width:min(440px,calc(100vw - 24px))}
+.video-extract-panel{opacity:0;transform:translateY(16px);transition:opacity .32s ease,transform .42s cubic-bezier(.2,.75,.25,1)}
+.video-extract-panel.is-visible{opacity:1;transform:translateY(0)}
+@media(prefers-reduced-motion:reduce){.video-extract-panel{transition:none;transform:none}}
