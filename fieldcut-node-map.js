@@ -424,7 +424,6 @@
     dialog.querySelector('.dmap-check span').textContent = t('Направленная связь');
     dialog.querySelector('[data-delete-connection]').textContent = t('Удалить связь');
     dialog.querySelector('[data-swap-direction]').textContent = t('Поменять направление');
-    dialog.querySelector('[data-swap-direction]').textContent = t('Поменять направление');
     dialog.querySelectorAll('[data-dialog-cancel]').forEach(button => {
       if (button.textContent.trim() !== '×') button.textContent = t('Отмена');
     });
