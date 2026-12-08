@@ -113,6 +113,38 @@
     'Локальное хранилище недоступно': 'Local storage unavailable',
     'Открой сайт через HTTPS (GitHub Pages) или другой современный браузер.': 'Open the site over HTTPS (GitHub Pages) or use another modern browser.',
     'Папка с таким названием уже существует': 'A folder with this name already exists',
+    'Название папки / BIN:': 'Folder / BIN name:',
+    'Новое название папки:': 'New folder name:',
+    'Отметить кадр': 'Select shot',
+    'Открыть': 'Open',
+    'Перетащить кадр': 'Drag shot',
+    'Переместить сцену': 'Move scene',
+    'Сдвинуть сцену влево': 'Move scene left',
+    'Сдвинуть сцену вправо': 'Move scene right',
+    'Удалить сцену': 'Delete scene',
+    'Влево': 'Move left',
+    'Вправо': 'Move right',
+    'Метаданные': 'Metadata',
+    'Убрать из плана': 'Remove from timeline',
+    'Оригинальный путь': 'Original path',
+    'Отмена': 'Cancel',
+    'Название папки / BIN': 'Folder / BIN name',
+    'Удалить папку «': 'Delete folder “',
+    '»? Фотографии останутся в медиатеке и перейдут в «Без папки».': '”? Photos will remain in the media library and move to “Unfiled”.',
+    'Убрать все кадры из монтажного плана? Фотографии останутся в библиотеке.': 'Remove all shots from the timeline? Photos will remain in the library.',
+    'В очереди: ': 'Queued: ',
+    'Видео остаются на устройстве. Нажми «Извлечь кадры».': 'Videos stay on this device. Click “Extract frames”.',
+    'Поддерживаемые фото или видео не найдены.': 'No supported photos or videos found.',
+    'Тайм-аут чтения видео. Проверь формат и кодек.': 'Video loading timed out. Check the format and codec.',
+    'Не удалось определить длительность видео.': 'Could not determine video duration.',
+    'Браузер не смог декодировать файл. Попробуй MP4/H.264.': 'The browser could not decode this file. Try MP4/H.264.',
+    'Тайм-аут перемотки.': 'Seeking timed out.',
+    'Ошибка декодирования при перемотке.': 'Decoding error while seeking.',
+    'Не удалось создать JPEG-кадр.': 'Could not create a JPEG frame.',
+    'Canvas недоступен в этом браузере.': 'Canvas is unavailable in this browser.',
+    'Видеокадр недоступен после перемотки.': 'Video frame is unavailable after seeking.',
+    'ВСЕ МЕДИА': 'ALL MEDIA',
+    'БЕЗ ПАПКИ': 'UNFILED',
     'LOCAL STORAGE UNAVAILABLE': 'LOCAL STORAGE UNAVAILABLE',
     'Сначала останови извлечение видео.': 'Stop video extraction before clearing the project.'
   };
@@ -137,9 +169,14 @@
     [/^Извлечено кадров: /, 'Frames extracted: '],
     [/^Перемещено кадров: /, 'Shots moved: '],
     [/^Камера А$/, 'Camera A'],
-    [/^Камера B$/, 'Camera B']
+    [/^Камера B$/, 'Camera B'],
+    [/^В очереди: (\\d+) видео\\. Интервал — 4–35 секунд; первый и последний кадры сохраняются всегда\\.$/, 'Queued: $1 videos. Interval: 4–35 seconds; the first and last frames are always saved.'],
+    [/^В очереди ещё (\\d+) видео\\. Нажми «Извлечь кадры», чтобы продолжить\\.$/, 'Still queued: $1 videos. Click “Extract frames” to continue.'],
+    [/^Сцена удалена, (\\d+) кадров перенесено$/, 'Scene deleted; $1 shots moved.'],
+    [/^Добавлено (\\d+) (изображение|изображения|изображений)(.*)$/, 'Added $1 images$3'],
+    [/^ · кадр /, ' · frame ']
   ];
-  const skipped = 'SCRIPT,STYLE,TEXTAREA,INPUT,SELECT,OPTION';
+  const skipped = 'SCRIPT,STYLE,TEXTAREA,INPUT';
   const protectedSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.timeline-note,.scene-title,.project-name,.footer-name,.brand-name';
   const originals = new WeakMap();
   const rendered = new WeakMap();
@@ -230,5 +267,5 @@
     }
   });
   observer.observe(document.body, {subtree:true, childList:true, characterData:true});
-  window.FIELD_CUT_I18N = {getLanguage: () => lang, applyLanguage};
+  window.FIELD_CUT_I18N = {getLanguage: () => lang, applyLanguage, t: translate};
 })();
