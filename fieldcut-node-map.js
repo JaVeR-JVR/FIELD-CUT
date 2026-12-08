@@ -715,6 +715,20 @@
   }
 
   function onViewportPointerDown(event) {
+    if (event.button === 1 || (event.button === 0 && spaceDown)) {
+      pointerAction = {
+        type:'pan',
+        pointerId:event.pointerId,
+        startX:event.clientX,
+        startY:event.clientY,
+        x:ui.view.x,
+        y:ui.view.y,
+        active:false
+      };
+      viewport.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
     const node = event.target.closest('[data-node-id]');
     if (node) {
       if (event.button !== 0 || event.target.closest('button,input,textarea,select')) return;
@@ -751,19 +765,6 @@
         event.preventDefault();
       }
       return;
-    }
-    if (event.button === 1 || (event.button === 0 && spaceDown)) {
-      pointerAction = {
-        type:'pan',
-        pointerId:event.pointerId,
-        startX:event.clientX,
-        startY:event.clientY,
-        x:ui.view.x,
-        y:ui.view.y,
-        active:false
-      };
-      viewport.setPointerCapture(event.pointerId);
-      event.preventDefault();
     }
   }
 
@@ -1092,6 +1093,9 @@
       color.click();
     } else if (action === 'connect') {
       reorderMode = false;
+      pinnedSceneId = null;
+      hoveredSceneId = null;
+      selectedConnectionId = null;
       connectMode = true;
       connectSourceId = sceneId;
       updateToolbar();
