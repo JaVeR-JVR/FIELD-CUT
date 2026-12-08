@@ -204,7 +204,6 @@
     if (subtitle) subtitle.textContent = 'FIELD CUT / ' + t('СТРУКТУРА ПРОЕКТА');
     const shortcuts = root.querySelector('.dmap-shortcuts');
     if (shortcuts) shortcuts.textContent = t('ПРОБЕЛ + ПЕРЕТАСКИВАНИЕ / СРЕДНЯЯ КНОПКА · CTRL/CMD + КОЛЕСО');
-    const collapse = root.querySelector('[data-action="collapse"]');
     if (collapse) collapse.title = t('Свернуть карту');
     const zoomOut = root.querySelector('[data-action="zoom-out"]');
     if (zoomOut) { zoomOut.title = t('Уменьшить масштаб'); zoomOut.setAttribute('aria-label',t('Уменьшить масштаб')); }
