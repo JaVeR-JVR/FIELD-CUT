@@ -113,6 +113,22 @@
     'Локальное хранилище недоступно': 'Local storage unavailable',
     'Открой сайт через HTTPS (GitHub Pages) или другой современный браузер.': 'Open the site over HTTPS (GitHub Pages) or use another modern browser.',
     'Папка с таким названием уже существует': 'A folder with this name already exists',
+    'БЕТА': 'BETA',
+    'Выбрать кадр': 'Select shot',
+    'Перенести кадр в другую сцену': 'Move shot to another scene',
+    'Файл подготовлен': 'File ready',
+    'Не найден список сцен или старый монтажный план': 'No scene list or legacy edit plan was found',
+    'Открыть этот проект? Текущий план будет заменён. Уже сохранённые фотографии в библиотеке останутся.': 'Open this project? The current timeline will be replaced. Photos already saved in the library will remain.',
+    'Браузер разрешил постоянное хранение. Файлы остаются на этом устройстве, пока не очищены данные сайта.': 'The browser granted persistent storage. Files stay on this device unless site data is cleared.',
+    'Файлы хранятся локально. Браузер может очистить хранилище при нехватке места — экспортируй JSON и храни оригиналы отдельно.': 'Files are stored locally. The browser may clear storage when space is low — export JSON and keep the originals separately.',
+    'Выбери кадры в библиотеке — они добавятся в эту сцену': 'Choose shots in the library — they will be added to this scene',
+    'Импортированная папка': 'Imported folder',
+    'Скрипт восстановления скачивается': 'Recovery script is downloading',
+    'IndexedDB недоступен в этом браузере': 'IndexedDB is unavailable in this browser',
+    'Не удалось открыть IndexedDB': 'Could not open IndexedDB',
+    'Локальная база не открыта': 'The local database is not open',
+    'Ошибка локального хранилища': 'Local storage error',
+    'Новая папка': 'New folder',
     'Название папки / BIN:': 'Folder / BIN name:',
     'Новое название папки:': 'New folder name:',
     'Отметить кадр': 'Select shot',
@@ -172,10 +188,15 @@
     [/ошибок: /g, 'errors: '],
     [/ · кадр /g, ' · frame '],
     [/^Камера А$/, 'Camera A'],
-    [/^Камера B$/, 'Camera B']
+    [/^Камера B$/, 'Camera B'],
+    [/^Открыть /, 'Open '],
+    [/^В сцену добавлено: /, 'Added to scene: '],
+    [/^Кадров: /, 'Shots: '],
+    [/ · Сцен: /g, ' · Scenes: ']
   ];
   const skipped = 'SCRIPT,STYLE,TEXTAREA,INPUT';
   const protectedSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.timeline-note,.scene-title,.project-name,.footer-name,.brand-name';
+  const protectedAttributeSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.footer-name,.brand-name';
   const originals = new WeakMap();
   const rendered = new WeakMap();
   const attrOriginals = new WeakMap();
@@ -218,7 +239,7 @@
   }
   const attrNames = ['placeholder','aria-label','title'];
   function processAttributes(el) {
-    if (!el || el.nodeType !== Node.ELEMENT_NODE || el.closest(protectedSelectors)) return;
+    if (!el || el.nodeType !== Node.ELEMENT_NODE || el.closest(protectedAttributeSelectors)) return;
     let originalsForEl = attrOriginals.get(el);
     if (!originalsForEl) { originalsForEl = {}; attrOriginals.set(el, originalsForEl); }
     let renderedForEl = attrRendered.get(el);
