@@ -132,7 +132,6 @@
     'Удалить папку «': 'Delete folder “',
     '»? Фотографии останутся в медиатеке и перейдут в «Без папки».': '”? Photos will remain in the media library and move to “Unfiled”.',
     'Убрать все кадры из монтажного плана? Фотографии останутся в библиотеке.': 'Remove all shots from the timeline? Photos will remain in the library.',
-    'В очереди: ': 'Queued: ',
     'Видео остаются на устройстве. Нажми «Извлечь кадры».': 'Videos stay on this device. Click “Extract frames”.',
     'Поддерживаемые фото или видео не найдены.': 'No supported photos or videos found.',
     'Тайм-аут чтения видео. Проверь формат и кодек.': 'Video loading timed out. Check the format and codec.',
@@ -150,10 +149,7 @@
   };
   const patterns = [
     [/^Создана папка проекта: /, 'Project folder created: '],
-    [/^Добавлено /, 'Added '],
-    [/ошибок: /g, ' errors: '],
     [/^Восстановлено (\d+) из (\d+)/, 'Restored $1 of $2'],
-    [/^Создана папка проекта:/, 'Project folder created:'],
     [/^Не удалось открыть локальное хранилище: /, 'Could not open local storage: '],
     [/^Не удалось открыть проект: /, 'Could not open project: '],
     [/^Не удалось прочитать перетащенные файлы: /, 'Could not read dropped files: '],
@@ -162,19 +158,21 @@
     [/^Готово\. /, 'Done. '],
     [/^Сохранено кадров: /, 'Frames saved: '],
     [/^Проблемы: /, 'Issues: '],
-    [/^В очереди: /, 'Queued: '],
-    [/^В очереди ещё /, 'Still queued: '],
     [/^Пропущено неподдерживаемых файлов: /, 'Unsupported files skipped: '],
     [/^Импорт фотографий: /, 'Importing photos: '],
     [/^Извлечено кадров: /, 'Frames extracted: '],
     [/^Перемещено кадров: /, 'Shots moved: '],
+    [/^В очереди: (\d+) видео\. Интервал — 4–35 секунд; первый и последний кадры сохраняются всегда\.$/, 'Queued: $1 videos. Interval: 4–35 seconds; the first and last frames are always saved.'],
+    [/^В очереди ещё (\d+) видео\. Нажми «Извлечь кадры», чтобы продолжить\.$/, 'Still queued: $1 videos. Click “Extract frames” to continue.'],
+    [/^Сцена удалена, (\d+) кадров перенесено$/, 'Scene deleted; $1 shots moved.'],
+    [/^Добавлено (\d+) (?:изображение|изображения|изображений)(.*)$/, 'Added $1 images$2'],
+    [/^В план \(\+(\d+)\)$/, 'Add to plan (+$1)'],
+    [/^Показать ещё /, 'Show more '],
+    [/ осталось$/, ' remaining'],
+    [/ошибок: /g, ' errors: '],
+    [/ · кадр /g, ' · frame '],
     [/^Камера А$/, 'Camera A'],
-    [/^Камера B$/, 'Camera B'],
-    [/^В очереди: (\\d+) видео\\. Интервал — 4–35 секунд; первый и последний кадры сохраняются всегда\\.$/, 'Queued: $1 videos. Interval: 4–35 seconds; the first and last frames are always saved.'],
-    [/^В очереди ещё (\\d+) видео\\. Нажми «Извлечь кадры», чтобы продолжить\\.$/, 'Still queued: $1 videos. Click “Extract frames” to continue.'],
-    [/^Сцена удалена, (\\d+) кадров перенесено$/, 'Scene deleted; $1 shots moved.'],
-    [/^Добавлено (\\d+) (изображение|изображения|изображений)(.*)$/, 'Added $1 images$3'],
-    [/^ · кадр /, ' · frame ']
+    [/^Камера B$/, 'Camera B']
   ];
   const skipped = 'SCRIPT,STYLE,TEXTAREA,INPUT';
   const protectedSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.timeline-note,.scene-title,.project-name,.footer-name,.brand-name';
