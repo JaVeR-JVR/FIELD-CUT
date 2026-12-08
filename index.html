@@ -87,6 +87,7 @@
         <input id="searchInput" class="search" type="search" placeholder="Поиск по имени, камере, таймкоду…" autocomplete="off">
         <select id="cameraFilter" class="select" aria-label="Фильтр камеры"><option value="all">Все камеры</option></select>
         <button class="btn" id="selectModeBtn">Отметить выделение</button>
+        <button class="btn danger" id="deleteSelectedBtn" disabled>Удалить выбранное (0)</button>
         <select id="targetScene" class="select" aria-label="Куда добавить кадры"></select>
         <button class="btn primary" id="addSelectedBtn" disabled>В план (+0)</button>
       </div>
@@ -258,6 +259,21 @@
     function openDatabase(){return new Promise((resolve,reject)=>{if(!('indexedDB' in window)){reject(new Error('IndexedDB недоступен в этом браузере'));return}const req=indexedDB.open(DB_NAME,DB_VERSION);req.onupgradeneeded=event=>{const d=req.result;const tx=req.transaction;if(!d.objectStoreNames.contains('mediaMeta'))d.createObjectStore('mediaMeta',{keyPath:'id'});if(!d.objectStoreNames.contains('mediaBlobs'))d.createObjectStore('mediaBlobs',{keyPath:'id'});if(!d.objectStoreNames.contains('projects'))d.createObjectStore('projects',{keyPath:'key'});if(d.objectStoreNames.contains('media')){const old=tx.objectStore('media');const meta=tx.objectStore('mediaMeta');const blobs=tx.objectStore('mediaBlobs');const cursor=old.openCursor();cursor.onsuccess=()=>{const c=cursor.result;if(!c){d.deleteObjectStore('media');return}const value={...c.value};const blob=value.blob;delete value.blob;value.mediaPresent=!!blob;meta.put(value);if(blob)blobs.put({id:value.id,blob});c.continue()}}};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('Не удалось открыть IndexedDB'))})}
 
         function dbRequest(store,mode,method,value){return new Promise((resolve,reject)=>{if(!db){reject(new Error('Локальная база не открыта'));return}const tx=db.transaction(store,mode);const obj=tx.objectStore(store);const req=value===undefined?obj[method]():obj[method](value);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('Ошибка локального хранилища'))})}
+
+    function deleteMediaRecord(id){
+      return new Promise((resolve,reject)=>{
+        if(!db){reject(new Error('Локальная база не открыта'));return}
+        let tx;
+        try{
+          tx=db.transaction(['mediaMeta','mediaBlobs'],'readwrite');
+          tx.objectStore('mediaMeta').delete(id);
+          tx.objectStore('mediaBlobs').delete(id);
+        }catch(error){reject(error);return}
+        tx.oncomplete=()=>resolve();
+        tx.onerror=()=>reject(tx.error||new Error('Не удалось удалить файл из локального хранилища'));
+        tx.onabort=()=>reject(tx.error||new Error('Удаление файла отменено'));
+      });
+    }
     async function putMedia(m){const blob=m.blob||null;const meta={...m};delete meta.blob;if(blob){await dbRequest('mediaBlobs','readwrite','put',{id:m.id,blob});blobIds.add(m.id);meta.mediaPresent=true}else meta.mediaPresent=blobIds.has(m.id)||!!meta.mediaPresent;await dbRequest('mediaMeta','readwrite','put',meta);mediaMap.set(m.id,{...meta,blob:null})}
 
         async function persistProject(){if(!db)return;syncDirectorNodeMapWithScenes();const payload={...projectExtras,key:'current',version:4,projectName,scenes,folders:mediaFolders,directorNodeMap,updatedAt:new Date().toISOString()};await dbRequest('projects','readwrite','put',payload);lastSaveAt=new Date();$('#saveStatus').innerHTML='<i class="status-dot"></i>LOCAL AUTOSAVE / '+lastSaveAt.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});}
@@ -278,7 +294,16 @@
 
         function renderScenes(){syncDirectorNodeMapWithScenes();if(!scenes.length){sceneList.innerHTML='<div class="empty"><strong>План пока пустой</strong>Создай сцену, чтобы начать монтаж.</div>';queueHydration();return}let globalOrder=0;sceneList.innerHTML=scenes.map((scene,si)=>{const count=scene.items.length;const cards=scene.items.map((item,ii)=>{globalOrder++;const m=mediaMap.get(item.mediaId);const meta=[m&&m.camera,m&&m.timecode,m&&m.video].filter(Boolean).join(' · ');return `<article class="timeline-card" data-drop-media="${esc(item.mediaId)}" data-scene-id="${esc(scene.id)}"><div class="timeline-thumb" data-open-detail="${esc(item.mediaId)}">${imageHtml(m)}<span class="timeline-order">${String(globalOrder).padStart(3,'0')}</span><button class="drag-handle" data-drag-media="${esc(item.mediaId)}" data-source-scene="${esc(scene.id)}" aria-label="Перетащить кадр">⠿</button></div><div class="timeline-info"><div class="timeline-file" title="${esc((m&&m.filename)||item.mediaId)}">${esc((m&&m.filename)||'Источник отсутствует')}</div><div class="timeline-data">${esc(meta||'Нет метаданных')}</div><textarea class="timeline-note" data-note="${esc(item.mediaId)}" data-note-scene="${esc(scene.id)}" placeholder="Заметка монтажёра…">${esc(item.note||'')}</textarea><div class="timeline-actions"><div><button class="btn small" data-step-media="${esc(item.mediaId)}" data-step="-1" data-step-scene="${esc(scene.id)}" title="Влево">←</button><button class="btn small" data-step-media="${esc(item.mediaId)}" data-step="1" data-step-scene="${esc(scene.id)}" title="Вправо">→</button></div><div><button class="btn small" data-edit-media="${esc(item.mediaId)}" title="Метаданные">✎</button><button class="btn small danger" data-remove-media="${esc(item.mediaId)}" data-remove-scene="${esc(scene.id)}" title="Убрать из плана">×</button></div></div><select class="card-scene-select" data-assign-scene="${esc(item.mediaId)}" data-source-scene="${esc(scene.id)}" aria-label="Перенести кадр в другую сцену"><option value="">Перенести в другую сцену…</option>${scenes.filter(other=>other.id!==scene.id).map(other=>`<option value="${esc(other.id)}">${esc(other.title)}</option>`).join('')}</select></div></article>`}).join('');return `<section class="scene" data-scene-id="${esc(scene.id)}"><header class="scene-head" data-scene-drop="${esc(scene.id)}"><button class="scene-drag" data-drag-scene="${esc(scene.id)}" aria-label="Переместить сцену">⠿</button><span class="scene-index">SCENE ${String(si+1).padStart(2,'0')}</span><input class="scene-title" data-scene-title="${esc(scene.id)}" value="${esc(scene.title)}" aria-label="Название сцены"><span class="scene-count">${count} ${plural(count,'SHOT','SHOTS','SHOTS')}</span><div class="scene-actions"><button class="btn small" data-scene-step="-1" data-step-scene-id="${esc(scene.id)}" title="Сдвинуть сцену влево">←</button><button class="btn small" data-scene-step="1" data-step-scene-id="${esc(scene.id)}" title="Сдвинуть сцену вправо">→</button><button class="btn small danger" data-delete-scene="${esc(scene.id)}" title="Удалить сцену">×</button></div></header><div class="scene-track" data-drop-scene="${esc(scene.id)}">${cards||`<div class="drop-empty">ПЕРЕТАЩИ КАДР СЮДА<br>ИЛИ ДОБАВЬ ИЗ БИБЛИОТЕКИ</div>`}<button class="add-scene-card" data-add-to-scene="${esc(scene.id)}">＋ Выбрать кадры для сцены</button></div></section>`}).join('');queueHydration()}
 
-        function updateCounts(){const n=totalPlanned();$('#planCount').textContent=`${n} ${n===1?'SHOT':'SHOTS'} / ${scenes.length} ${scenes.length===1?'SCENE':'SCENES'}`;$('#addSelectedBtn').textContent=`В план (+${selected.size})`;$('#addSelectedBtn').disabled=!selected.size;;window.dispatchEvent(new CustomEvent('fieldcut:scenes-changed'));}
+        function updateCounts(){
+          const n=totalPlanned();
+          $('#planCount').textContent=n+' '+(n===1?'SHOT':'SHOTS')+' / '+scenes.length+' '+(scenes.length===1?'SCENE':'SCENES');
+          $('#addSelectedBtn').textContent='В план (+'+selected.size+')';
+          $('#addSelectedBtn').disabled=!selected.size;
+          const deleteLabel=window.FIELD_CUT_I18N?.t?.('Удалить выбранное')||'Удалить выбранное';
+          $('#deleteSelectedBtn').textContent=deleteLabel+' ('+selected.size+')';
+          $('#deleteSelectedBtn').disabled=!selected.size;
+          window.dispatchEvent(new CustomEvent('fieldcut:scenes-changed'));
+        }
     function updateTargetScenes(){const el=$('#targetScene');const old=el.value;el.innerHTML=scenes.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join('');if(scenes.some(s=>s.id===old))el.value=old;}
     function updateCameraFilter(){const el=$('#cameraFilter');const current=el.value;const cameras=[...new Set([...mediaMap.values()].map(m=>m.camera).filter(Boolean))].sort();el.innerHTML='<option value="all">Все камеры</option>'+cameras.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');if(cameras.includes(current))el.value=current;}
     function applyTab(){if(window.innerWidth>760){$('#mediaPanel').classList.remove('hidden');$('#timelinePanel').classList.remove('hidden');return}$('#mediaPanel').classList.toggle('hidden',activeTab!=='media');$('#timelinePanel').classList.toggle('hidden',activeTab!=='timeline');$$('.mobile-tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===activeTab))}
@@ -295,9 +320,56 @@
     function stepMedia(mediaId,sceneId,delta){const scene=getScene(sceneId);if(!scene)return;const i=scene.items.findIndex(x=>x.mediaId===mediaId);const j=i+delta;if(i<0||j<0||j>=scene.items.length)return;[scene.items[i],scene.items[j]]=[scene.items[j],scene.items[i]];renderScenes();scheduleSave()}
     function moveMedia(mediaId,sourceSceneId,targetSceneId,beforeMediaId=null){const src=getScene(sourceSceneId);const dst=getScene(targetSceneId);if(!src||!dst)return;const from=src.items.findIndex(x=>x.mediaId===mediaId);if(from<0)return;const [item]=src.items.splice(from,1);let to=beforeMediaId?dst.items.findIndex(x=>x.mediaId===beforeMediaId):-1;if(to<0)to=dst.items.length;dst.items.splice(to,0,item);renderScenes();renderLibrary();updateCounts();scheduleSave()}
     function addScene(){const s=createScene(`Сцена ${String(scenes.length+1).padStart(2,'0')}`);scenes.push(s);renderScenes();updateTargetScenes();$('#targetScene').value=s.id;updateCounts();scheduleSave();toast('Новая сцена добавлена');return s.id}
-    function moveScene(sceneId,delta){const i=scenes.findIndex(s=>s.id===sceneId),j=i+delta;if(i<0||j<0||j>=scenes.length)return false;[scenes[i],scenes[j]]=[scenes[j],scenes[i]];renderScenes();updateTargetScenes();window.dispatchEvent(new CustomEvent('fieldcut:scenes-changed'));scheduleSave();return true}
+    function commitSceneOrder(nextScenes){
+      if(!Array.isArray(nextScenes)||nextScenes.length!==scenes.length)return false;
+      const previousOrder=scenes.slice();
+      if(previousOrder.every((scene,index)=>scene.id===nextScenes[index]?.id))return false;
+
+      // Preserve custom node positions as ordered slots. Scene IDs keep their
+      // own colors and extra links; coordinates follow the shared scene order.
+      syncDirectorNodeMapWithScenes();
+      const slots=previousOrder.map((scene,index)=>{
+        const point=directorNodeMap.layout[scene.id]||{x:72+index*292,y:100};
+        return {x:point.x,y:point.y};
+      });
+      const nextLayout=Object.create(null);
+      nextScenes.forEach((scene,index)=>{
+        const own=directorNodeMap.layout[scene.id]||{};
+        const slot=slots[index]||{x:72+index*292,y:100};
+        nextLayout[scene.id]={...own,x:slot.x,y:slot.y};
+      });
+
+      scenes=nextScenes.slice();
+      directorNodeMap=normalizeDirectorNodeMap({...directorNodeMap,layout:nextLayout},scenes);
+      renderScenes();
+      updateTargetScenes();
+      scheduleSave();
+      return true;
+    }
+
+    function moveScene(sceneId,delta){
+      const from=scenes.findIndex(scene=>scene.id===sceneId);
+      const to=from+Number(delta);
+      if(from<0||!Number.isInteger(to)||to<0||to>=scenes.length)return false;
+      const next=scenes.slice();
+      [next[from],next[to]]=[next[to],next[from]];
+      return commitSceneOrder(next);
+    }
+
+    function reorderScene(sourceId,targetId,after){
+      if(sourceId===targetId)return false;
+      const from=scenes.findIndex(scene=>scene.id===sourceId);
+      if(from<0||!scenes.some(scene=>scene.id===targetId))return false;
+      const next=scenes.slice();
+      const moved=next.splice(from,1)[0];
+      let insert=next.findIndex(scene=>scene.id===targetId);
+      if(insert<0)return false;
+      if(after)insert++;
+      next.splice(insert,0,moved);
+      return commitSceneOrder(next);
+    }
     function deleteScene(sceneId){if(scenes.length<=1){toast('В проекте должна остаться хотя бы одна сцена');return false}const i=scenes.findIndex(s=>s.id===sceneId);if(i<0)return false;const connectionCount=(directorNodeMap.connections||[]).filter(connection=>connection.fromSceneId===sceneId||connection.toSceneId===sceneId).length;if(connectionCount){const warning=window.FIELD_CUT_I18N?.t?.('Удалить эту сцену? Кадры будут перенесены в соседнюю сцену, а её дополнительные связи удалены.')||'Удалить эту сцену? Кадры будут перенесены в соседнюю сцену, а её дополнительные связи удалены.';const countLabel=window.FIELD_CUT_I18N?.t?.('Связей будет удалено: ')||'Связей будет удалено: ';if(!confirm(warning+' '+countLabel+connectionCount+'.'))return false}const [removed]=scenes.splice(i,1);const target=scenes[Math.max(0,i-1)];target.items.push(...removed.items);renderScenes();renderLibrary();updateTargetScenes();updateCounts();scheduleSave();toast(`Сцена удалена, ${removed.items.length} кадров перенесено`);return true}
-    function reorderScene(sourceId,targetId,after){if(sourceId===targetId)return false;const from=scenes.findIndex(s=>s.id===sourceId),to=scenes.findIndex(s=>s.id===targetId);if(from<0||to<0)return false;const [item]=scenes.splice(from,1);let insert=scenes.findIndex(s=>s.id===targetId);if(after)insert++;scenes.splice(insert,0,item);renderScenes();updateTargetScenes();window.dispatchEvent(new CustomEvent('fieldcut:scenes-changed'));scheduleSave();return true}
+
 
     function exportBlob(filename,blob){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200)}
     function exportText(filename,text,mime='text/plain;charset=utf-8'){exportBlob(filename,new Blob([text],{type:mime}))}
@@ -315,6 +387,56 @@
     async function openDetail(mediaId,sceneId=null){const m=mediaMap.get(mediaId);if(!m)return;detailContext={mediaId,sceneId};$('#detailTitle').textContent=m.filename||'Кадр';const item=sceneId?getScene(sceneId)?.items.find(x=>x.mediaId===mediaId):null;const url=blobIds.has(mediaId)?await ensureImageUrl(mediaId):'';$('#detailBody').innerHTML=`${url?`<img class="detail-image" data-img-id="${esc(mediaId)}" src="${url}" alt="${esc(m.filename)}">`:!blobIds.has(mediaId)?'<div class="missing" style="position:relative;min-height:180px;margin-bottom:12px"><b>▧</b><span>MISSING MEDIA / FILE NOT FOUND</span></div>':'<div class="image-loading" style="min-height:180px;margin-bottom:12px">LOADING FRAME…</div>'}<div class="form-grid"><label class="form-field full"><span>Имя файла</span><input id="editFilename" value="${esc(m.filename||'')}"></label><label class="form-field"><span>Камера</span><input id="editCamera" value="${esc(m.camera||'')}"></label><label class="form-field"><span>Исходное видео</span><input id="editVideo" value="${esc(m.video||'')}"></label><label class="form-field"><span>Таймкод</span><input id="editTimecode" value="${esc(m.timecode||'')}" placeholder="00:00:12.400"></label><label class="form-field"><span>Размер кадра</span><input value="${m.width||0} × ${m.height||0}" disabled></label>${item?`<label class="form-field full"><span>Заметка к монтажу</span><textarea id="editNote">${esc(item.note||'')}</textarea></label>`:''}<div class="form-field full"><span>Оригинальный путь</span><input value="${esc(m.relativePath||'')}" disabled></div></div><div class="modal-actions"><button class="btn" id="closeDetailCancel">Отмена</button><button class="btn primary" id="saveDetailBtn">Сохранить</button></div>`;detailDialog.showModal()}
 
         async function saveDetail(){if(!detailContext)return;const m=mediaMap.get(detailContext.mediaId);if(!m)return;m.filename=$('#editFilename').value.trim()||m.filename;m.camera=$('#editCamera').value.trim();m.video=$('#editVideo').value.trim();m.timecode=$('#editTimecode').value.trim();await putMedia(m);if(detailContext.sceneId){const it=getScene(detailContext.sceneId)?.items.find(x=>x.mediaId===m.id);if(it)it.note=$('#editNote').value}detailDialog.close();detailContext=null;updateCameraFilter();renderAll();scheduleSave();toast('Метаданные сохранены')}
+
+    async function deleteSelectedMedia(){
+      const ids=[...selected].filter(id=>mediaMap.has(id));
+      if(!ids.length)return;
+      const idSet=new Set(ids);
+      const placements=scenes.reduce((total,scene)=>total+scene.items.filter(item=>idSet.has(item.mediaId)).length,0);
+      const message=[
+        window.FIELD_CUT_I18N?.t?.('Удалить выбранные файлы из библиотеки?')||'Удалить выбранные файлы из библиотеки?',
+        (window.FIELD_CUT_I18N?.t?.('Файлов выбрано:')||'Файлов выбрано:')+' '+ids.length,
+        (window.FIELD_CUT_I18N?.t?.('Размещений в сценах будет удалено:')||'Размещений в сценах будет удалено:')+' '+placements,
+        window.FIELD_CUT_I18N?.t?.('Они также будут убраны из монтажного плана.')||'Они также будут убраны из монтажного плана.'
+      ].join('\n');
+      if(!confirm(message))return;
+
+      const button=$('#deleteSelectedBtn');
+      button.disabled=true;
+      const deletedIds=new Set();
+      let failure=null;
+      try{
+        for(const id of ids){
+          await deleteMediaRecord(id);
+          const url=objectUrls.get(id);
+          if(url){URL.revokeObjectURL(url);objectUrls.delete(id)}
+          loadingBlobs.delete(id);
+          mediaMap.delete(id);
+          blobIds.delete(id);
+          selected.delete(id);
+          deletedIds.add(id);
+        }
+      }catch(error){
+        failure=error;
+        console.error('FIELD CUT media deletion failed',error);
+      }
+
+      if(deletedIds.size){
+        scenes.forEach(scene=>{scene.items=scene.items.filter(item=>!deletedIds.has(item.mediaId))});
+        updateCameraFilter();
+        renderAll();
+        updateStorageInfo();
+        try{await persistProject()}catch(error){console.error(error);scheduleSave()}
+      }else updateCounts();
+
+      if(failure){
+        toast((window.FIELD_CUT_I18N?.t?.('Удалено частично:')||'Удалено частично:')+' '+deletedIds.size+'/'+ids.length+'. '+failure.message);
+      }else{
+        toast((window.FIELD_CUT_I18N?.t?.('Удалено из библиотеки:')||'Удалено из библиотеки:')+' '+deletedIds.size+' · '+(window.FIELD_CUT_I18N?.t?.('Убрано из монтажного плана:')||'Убрано из монтажного плана:')+' '+placements);
+      }
+      button.disabled=!selected.size;
+      updateCounts();
+    }
 
     function setSelectMode(){selectMode=!selectMode;$('#selectModeBtn').textContent=selectMode?'Завершить выделение':'Отметить выделение';selected.clear();renderLibrary();updateCounts()}
     function toggleMediaSelection(id){if(!selectMode)return false;if(selected.has(id))selected.delete(id);else selected.add(id);if(!selected.size){selectMode=false;$('#selectModeBtn').textContent='Отметить выделение'}renderLibrary();updateCounts();return true}
@@ -349,7 +471,7 @@
 
     $('#addFilesBtn').addEventListener('click',()=>{photoInputMode='add';$('#photoInput').click()});$('#addFolderBtn').addEventListener('click',()=>chooseFolder('add'));$('#photoInput').addEventListener('change',e=>{if(photoInputMode==='relink')relinkFiles(e.target.files);else if(window.FIELD_CUT_MEDIA)window.FIELD_CUT_MEDIA.handleFiles(e.target.files);else importFiles(e.target.files);e.target.value=''});$('#folderInput').addEventListener('change',e=>{const files=[...e.target.files];if(folderInputMode==='relink'){relinkFiles(files)}else if(files.length){let folderName=(files[0].webkitRelativePath||files[0].relativePath||'').split('/')[0]||'Импортированная папка';const existing=new Set((window.FIELD_CUT_API?.getFolders?.()||[]).map(f=>f.name.toLowerCase()));const base=folderName;let suffix=2;while(existing.has(folderName.toLowerCase()))folderName=base+' ('+(suffix++)+')';try{window.FIELD_CUT_API?.createFolder?.(folderName);if(window.FIELD_CUT_MEDIA)window.FIELD_CUT_MEDIA.handleFiles(files);else importFiles(files);toast('Создана папка проекта: '+folderName)}catch(error){toast('Не удалось создать папку: '+error.message)}}e.target.value=''});
     $('#importProjectBtn').addEventListener('click',()=>$('#projectInput').click());$('#projectInput').addEventListener('change',e=>{if(e.target.files[0])importProject(e.target.files[0]);e.target.value=''});
-    $('#relinkBtn').addEventListener('click',()=>chooseFolder('relink'));$('#relinkFilesBtn').addEventListener('click',()=>{photoInputMode='relink';$('#photoInput').click()});$('#addSelectedBtn').addEventListener('click',addSelectedToScene);$('#selectModeBtn').addEventListener('click',setSelectMode);$('#addSceneBtn').addEventListener('click',addScene);$('#clearPlanBtn').addEventListener('click',()=>{if(!confirm(window.FIELD_CUT_I18N?.t?.('Убрать все кадры из монтажного плана? Фотографии останутся в библиотеке.')||'Убрать все кадры из монтажного плана? Фотографии останутся в библиотеке.'))return;scenes.forEach(s=>s.items=[]);renderAll();scheduleSave()});
+    $('#relinkBtn').addEventListener('click',()=>chooseFolder('relink'));$('#relinkFilesBtn').addEventListener('click',()=>{photoInputMode='relink';$('#photoInput').click()});$('#addSelectedBtn').addEventListener('click',addSelectedToScene);$('#deleteSelectedBtn').addEventListener('click',deleteSelectedMedia);$('#selectModeBtn').addEventListener('click',setSelectMode);$('#addSceneBtn').addEventListener('click',addScene);$('#clearPlanBtn').addEventListener('click',()=>{if(!confirm(window.FIELD_CUT_I18N?.t?.('Убрать все кадры из монтажного плана? Фотографии останутся в библиотеке.')||'Убрать все кадры из монтажного плана? Фотографии останутся в библиотеке.'))return;scenes.forEach(s=>s.items=[]);renderAll();scheduleSave()});
     $('#searchInput').addEventListener('input',()=>{libraryPage=1;renderLibrary()});$('#cameraFilter').addEventListener('change',()=>{libraryPage=1;renderLibrary()});$('#projectName').addEventListener('input',e=>{projectName=e.target.value||'FIELD CUT';scheduleSave()});$('#targetScene').addEventListener('change',()=>{});
     $('#saveAsBtn').addEventListener('click',()=>exportDialog.showModal());$('#clearProjectBtn').addEventListener('click',()=>$('#clearProjectDialog').showModal());$('#clearProjectDialog').addEventListener('click',e=>{if(e.target===e.currentTarget) e.currentTarget.close()});document.addEventListener('click',e=>{if(e.target.closest('[data-close-clear]'))$('#clearProjectDialog').close()});$('#confirmClearProjectBtn').addEventListener('click',async()=>{const button=$('#confirmClearProjectBtn');button.disabled=true;try{await clearProject();$('#clearProjectDialog').close()}catch(error){console.error(error);toast('Не удалось очистить проект: '+error.message)}finally{button.disabled=false}});$('#closeDetailBtn').addEventListener('click',()=>detailDialog.close());detailDialog.addEventListener('close',()=>queueHydration());$('#detailBody').addEventListener('click',e=>{if(e.target.id==='saveDetailBtn')saveDetail();if(e.target.id==='closeDetailCancel')detailDialog.close()});$('#downloadHelperBtn').addEventListener('click',()=>{const a=document.createElement('a');a.href='fieldcut-restore.py';a.download='fieldcut-restore.py';a.click()});$('#exportRestoreBtn').addEventListener('click',()=>{const a=document.createElement('a');a.href='fieldcut-restore.py';a.download='fieldcut-restore.py';a.click();toast('Скрипт восстановления скачивается')});
 
@@ -382,9 +504,9 @@
   })();
   </script>
   <link rel="stylesheet" href="fieldcut-media.css?v=5">
-  <link rel="stylesheet" href="fieldcut-node-map.css?v=4">
-  <script src="fieldcut-i18n.js?v=2"></script>
+  <link rel="stylesheet" href="fieldcut-node-map.css?v=5">
+  <script src="fieldcut-i18n.js?v=3"></script>
   <script src="fieldcut-media.js?v=4"></script>
-  <script src="fieldcut-node-map.js?v=4"></script>
+  <script src="fieldcut-node-map.js?v=5"></script>
 </body>
 </html>
