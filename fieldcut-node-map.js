@@ -909,21 +909,35 @@
 
   function reorderAtPointer(event) {
     const action = pointerAction;
-    const under = document.elementFromPoint(event.clientX,event.clientY);
-    const target = under && under.closest('[data-node-id]');
-    if (!target || target.dataset.nodeId === action.id) return;
+    const viewportRect = viewport.getBoundingClientRect();
+    const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
+    const worldX = (event.clientX-viewportRect.left-ui.view.x)/zoom;
+    const worldY = (event.clientY-viewportRect.top-ui.view.y)/zoom;
+    const scenes = getScenes();
+    let target = null;
 
-    const rect = target.getBoundingClientRect();
-    const midpoint = rect.left + rect.width/2;
-    const deadZone = Math.min(12,rect.width*0.06);
+    // Hit-test against the final model coordinates, not animated DOM rects.
+    // FLIP can move elements between slots; that must not move their drop zones.
+    for (let index=scenes.length-1; index>=0; index--) {
+      const scene = scenes[index];
+      if (scene.id === action.id) continue;
+      const point = layoutFor(scene.id);
+      if (worldX >= point.x && worldX <= point.x+NODE_W && worldY >= point.y && worldY <= point.y+NODE_H) {
+        target = scene;
+        break;
+      }
+    }
+    if (!target) return;
+
+    const midpoint = layoutFor(target.id).x + NODE_W/2;
+    const deadZone = Math.min(NODE_W*0.06,12/zoom);
     let after;
-    if (event.clientX < midpoint-deadZone) after = false;
-    else if (event.clientX > midpoint+deadZone) after = true;
+    if (worldX < midpoint-deadZone) after = false;
+    else if (worldX > midpoint+deadZone) after = true;
     else return;
 
-    const scenes = getScenes();
     const sourceIndex = scenes.findIndex(scene => scene.id === action.id);
-    const targetIndex = scenes.findIndex(scene => scene.id === target.dataset.nodeId);
+    const targetIndex = scenes.findIndex(scene => scene.id === target.id);
     if (sourceIndex < 0 || targetIndex < 0) return;
 
     // Calculate the final index after source removal. Do not issue no-op
@@ -931,7 +945,7 @@
     const resultingIndex = targetIndex + (after ? 1 : 0) - (sourceIndex < targetIndex ? 1 : 0);
     if (resultingIndex === sourceIndex) return;
 
-    if (api.reorderScene(action.id,target.dataset.nodeId,after)) action.changed = true;
+    if (api.reorderScene(action.id,target.id,after)) action.changed = true;
   }
 
   function onPointerUp(event) {
