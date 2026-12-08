@@ -275,6 +275,7 @@
         '<div class="dmap-dialog-head"><div><small>FIELD CUT / DIRECTOR</small><strong data-dialog-title>' + esc(t('Настройка связи')) + '</strong></div><button type="button" class="dmap-icon-btn" data-dialog-cancel aria-label="' + esc(t('Закрыть')) + '">×</button></div>' +
         '<div class="dmap-dialog-body">' +
           '<label class="dmap-field"><span>' + esc(t('Тип связи')) + '</span><select name="type" data-connection-type></select></label>' +
+          '<div class="dmap-dialog-pair" data-connection-pair></div>' +
           '<label class="dmap-field"><span>' + esc(t('Подпись / заметка')) + '</span><input name="label" type="text" maxlength="120" data-connection-label placeholder="' + esc(t('Необязательное пояснение')) + '"></label>' +
           '<div class="dmap-field-row"><label class="dmap-field dmap-field-color"><span>' + esc(t('Цвет связи')) + '</span><input name="color" type="color" value="#a69a91" data-connection-color></label>' +
           '<label class="dmap-check"><input name="directed" type="checkbox" data-connection-directed><span>' + esc(t('Направленная связь')) + '</span></label></div>' +
@@ -357,6 +358,7 @@
       const from = dialog.dataset.fromId;
       dialog.dataset.fromId = dialog.dataset.toId;
       dialog.dataset.toId = from;
+      renderConnectionPair();
       api.toast(t('Направление связи изменено.'));
     });
     colorInput.addEventListener('input', () => {
@@ -403,6 +405,7 @@
     if (!dialog) return;
     dialog.querySelector('[data-dialog-title]').textContent = t('Настройка связи');
     dialog.querySelector('[data-connection-label]').placeholder = t('Необязательное пояснение');
+    renderConnectionPair();
     dialog.querySelector('.dmap-field-color span').textContent = t('Цвет связи');
     dialog.querySelector('.dmap-check span').textContent = t('Направленная связь');
     dialog.querySelector('[data-delete-connection]').textContent = t('Удалить связь');
@@ -851,11 +854,20 @@
     openConnectionDialog(null,from,id);
   }
 
+  function renderConnectionPair() {
+    if (!dialog) return;
+    const from = getScene(dialog.dataset.fromId);
+    const to = getScene(dialog.dataset.toId);
+    const pair = dialog.querySelector('[data-connection-pair]');
+    if (pair) pair.textContent = (from ? from.title : '—') + '  →  ' + (to ? to.title : '—');
+  }
+
   function openConnectionDialog(connectionId,fromId,toId) {
     const existing = (mapData.connections || []).find(connection => connection.id === connectionId);
     dialog.dataset.connectionId = existing ? existing.id : '';
     dialog.dataset.fromId = existing ? existing.fromSceneId : fromId;
     dialog.dataset.toId = existing ? existing.toSceneId : toId;
+    renderConnectionPair();
     fillConnectionTypes(existing ? existing.type : 'general');
     dialog.querySelector('[data-connection-label]').value = existing ? (existing.label || '') : '';
     dialog.querySelector('[data-connection-directed]').checked = existing
@@ -1031,7 +1043,7 @@
   }
 
   function onKeyDown(event) {
-    if (event.code === 'Space' && !event.repeat && root && !root.hidden && root.contains(event.target) && !isTypingTarget(event.target)) {
+    if (event.code === 'Space' && !event.repeat && viewport && !root.hidden && viewport.contains(event.target) && !event.target.closest('button,input,textarea,select')) {
       spaceDown = true;
       if (viewport) viewport.classList.add('is-pan-ready');
       event.preventDefault();
