@@ -247,9 +247,9 @@
           '<button class="dmap-tool" data-action="toggle-connections">Связи: Вкл.</button>' +
           '<button class="dmap-tool" data-action="clear-selection">Снять выделение</button>' +
           '<button class="dmap-tool" data-action="fit">Вписать</button>' +
-          '<button class="dmap-tool dmap-zoom" data-action="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>' +
+          '<button class="dmap-tool dmap-zoom" data-action="zoom-out" aria-label="' + esc(t('Уменьшить масштаб')) + '" title="' + esc(t('Уменьшить масштаб')) + '">−</button>' +
           '<span class="dmap-zoom-readout" data-zoom-readout>82%</span>' +
-          '<button class="dmap-tool dmap-zoom" data-action="zoom-in" aria-label="Zoom in" title="Zoom in">＋</button>' +
+          '<button class="dmap-tool dmap-zoom" data-action="zoom-in" aria-label="' + esc(t('Увеличить масштаб')) + '" title="' + esc(t('Увеличить масштаб')) + '">＋</button>' +
           '<button class="dmap-tool" data-action="reset">Сброс</button>' +
         '</div>' +
       '</div>' +
@@ -260,7 +260,7 @@
         '</div>' +
         '<div class="dmap-empty-overlay" data-map-empty hidden>' + esc(t('Добавь сцену, чтобы увидеть структуру фильма.')) + '</div>' +
       '</div>' +
-      '<footer class="dmap-foot"><span data-map-status></span><span class="dmap-shortcuts">SPACE + DRAG / MIDDLE DRAG · CTRL/CMD + WHEEL</span></footer>';
+      '<footer class="dmap-foot"><span data-map-status></span><span class="dmap-shortcuts">' + esc(t('ПРОБЕЛ + ПЕРЕТАСКИВАНИЕ / СРЕДНЯЯ КНОПКА · CTRL/CMD + КОЛЕСО')) + '</span></footer>';
 
     restoreTab = document.createElement('button');
     restoreTab.type = 'button';
