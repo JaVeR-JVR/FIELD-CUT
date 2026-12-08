@@ -217,7 +217,7 @@
     'ПРОБЕЛ + ПЕРЕТАСКИВАНИЕ / СРЕДНЯЯ КНОПКА · CTRL/CMD + КОЛЕСО': 'SPACE + DRAG / MIDDLE MOUSE · CTRL/CMD + WHEEL',
     'Поменять направление': 'Reverse direction',
     'Направление связи изменено.': 'Connection direction changed.',
-    'Удалить эту сцену? Кадры будут перенесены в предыдущую сцену, а её дополнительные связи удалены.': 'Delete this scene? Its shots will be moved to an adjacent scene, and its additional connections will be removed.',
+    'Удалить эту сцену? Кадры будут перенесены в соседнюю сцену, а её дополнительные связи удалены.': 'Delete this scene? Its shots will be moved to an adjacent scene, and its additional connections will be removed.',
     'Связей будет удалено: ': 'Connections to be removed: ',
     'Обычная последовательность': 'Main sequence',
   };
