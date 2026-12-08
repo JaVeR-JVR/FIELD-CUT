@@ -199,6 +199,17 @@
     if (collapse) collapse.setAttribute('aria-label', t('Свернуть карту'));
     const title = root.querySelector('[data-window-title]');
     if (title) title.textContent = t('Нодовая карта');
+    root.setAttribute('aria-label',t('Нодовая карта'));
+    const subtitle = root.querySelector('.dmap-head-copy small');
+    if (subtitle) subtitle.textContent = 'FIELD CUT / ' + t('СТРУКТУРА ПРОЕКТА');
+    const shortcuts = root.querySelector('.dmap-shortcuts');
+    if (shortcuts) shortcuts.textContent = t('ПРОБЕЛ + ПЕРЕТАСКИВАНИЕ / СРЕДНЯЯ КНОПКА · CTRL/CMD + КОЛЕСО');
+    const collapse = root.querySelector('[data-action="collapse"]');
+    if (collapse) collapse.title = t('Свернуть карту');
+    const zoomOut = root.querySelector('[data-action="zoom-out"]');
+    if (zoomOut) { zoomOut.title = t('Уменьшить масштаб'); zoomOut.setAttribute('aria-label',t('Уменьшить масштаб')); }
+    const zoomIn = root.querySelector('[data-action="zoom-in"]');
+    if (zoomIn) { zoomIn.title = t('Увеличить масштаб'); zoomIn.setAttribute('aria-label',t('Увеличить масштаб')); }
     updateStatus();
   }
 
@@ -381,6 +392,7 @@
     window.addEventListener('fieldcut:scenes-changed', onScenesChanged);
     window.addEventListener('fieldcut:scene-title-changed', onSceneTitleChanged);
     window.addEventListener('fieldcut:language-changed', () => {
+      hideMenu();
       updateToolbar();
       renderNodes();
       updateDialogLanguage();
@@ -405,6 +417,9 @@
     if (!dialog) return;
     dialog.querySelector('[data-dialog-title]').textContent = t('Настройка связи');
     dialog.querySelector('[data-connection-label]').placeholder = t('Необязательное пояснение');
+    const labels = dialog.querySelectorAll('.dmap-field > span');
+    if (labels[0]) labels[0].textContent = t('Тип связи');
+    if (labels[1]) labels[1].textContent = t('Подпись / заметка');
     renderConnectionPair();
     dialog.querySelector('.dmap-field-color span').textContent = t('Цвет связи');
     dialog.querySelector('.dmap-check span').textContent = t('Направленная связь');
@@ -434,7 +449,8 @@
     const action = button.dataset.action;
     if (action === 'collapse') setCollapsed(true);
     else if (action === 'add-scene') {
-      api.createScene();
+      const createdId = api.createScene();
+      if (createdId) focusScene(createdId);
       setStatus(t('Новая сцена добавлена.'));
     } else if (action === 'connect') {
       if (connectMode) cancelConnectionMode();
@@ -784,6 +800,15 @@
     ui.view.zoom = nextZoom;
     ui.view.x = x-worldX*nextZoom;
     ui.view.y = y-worldY*nextZoom;
+    applyView();
+    saveUIState();
+  }
+
+  function focusScene(sceneId) {
+    const point = layoutFor(sceneId);
+    const zoom = ui.view.zoom || 1;
+    ui.view.x = viewport.clientWidth/2 - (point.x + NODE_W/2)*zoom;
+    ui.view.y = viewport.clientHeight/2 - (point.y + NODE_H/2)*zoom;
     applyView();
     saveUIState();
   }
