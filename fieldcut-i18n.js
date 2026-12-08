@@ -215,6 +215,9 @@
     'Такая связь уже существует.': 'This connection already exists.',
     'Связь сохранена.': 'Connection saved.',
     'Связь удалена.': 'Connection deleted.',
+    'Уменьшить масштаб': 'Zoom out',
+    'Увеличить масштаб': 'Zoom in',
+    'ПРОБЕЛ + ПЕРЕТАСКИВАНИЕ / СРЕДНЯЯ КНОПКА · CTRL/CMD + КОЛЕСО': 'SPACE + DRAG / MIDDLE MOUSE · CTRL/CMD + WHEEL'
     'Поменять направление': 'Reverse direction',
     'Направление связи изменено.': 'Connection direction changed.',
     'Удалить эту сцену? Кадры будут перенесены в предыдущую сцену, а её дополнительные связи удалены.': 'Delete this scene? Its shots will be moved to an adjacent scene, and its additional connections will be removed.',
@@ -255,7 +258,7 @@
     [/ · Сцен: /g, ' · Scenes: ']
   ];
   const skipped = 'SCRIPT,STYLE,TEXTAREA,INPUT';
-  const protectedSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.timeline-note,.scene-title,.project-name,.footer-name,.brand-name';
+  const protectedSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.timeline-note,.scene-title,.project-name,.footer-name,.brand-name,.dmap-edge-label';
   const protectedAttributeSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.footer-name,.brand-name';
   const originals = new WeakMap();
   const rendered = new WeakMap();
