@@ -1206,6 +1206,11 @@
     const detail = event.detail || {};
     const input = nodesLayer && nodesLayer.querySelector('[data-node-title="' + CSS.escape(detail.id || '') + '"]');
     if (input && input !== document.activeElement) input.value = detail.title || '';
+    const node = input && input.closest('[data-node-id]');
+    if (node) {
+      const index = getScenes().findIndex(scene => scene.id === detail.id);
+      node.setAttribute('aria-label',t('СЦЕНА') + ' ' + String(index+1).padStart(2,'0') + ' / ' + (detail.title || ''));
+    }
   }
 
   function init() {
