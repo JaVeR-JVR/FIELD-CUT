@@ -204,6 +204,10 @@
     if (subtitle) subtitle.textContent = 'FIELD CUT / ' + t('СТРУКТУРА ПРОЕКТА');
     const shortcuts = root.querySelector('.dmap-shortcuts');
     if (shortcuts) shortcuts.textContent = t('ПРОБЕЛ + ПЕРЕТАСКИВАНИЕ / СРЕДНЯЯ КНОПКА · CTRL/CMD + КОЛЕСО');
+    const empty = root.querySelector('[data-map-empty]');
+    if (empty) empty.textContent = t('Добавь сцену, чтобы увидеть структуру фильма.');
+    const mapViewport = root.querySelector('[data-map-viewport]');
+    if (mapViewport) mapViewport.setAttribute('aria-label',t('Рабочая область нодовой карты'));
     if (collapse) collapse.title = t('Свернуть карту');
     const zoomOut = root.querySelector('[data-action="zoom-out"]');
     if (zoomOut) { zoomOut.title = t('Уменьшить масштаб'); zoomOut.setAttribute('aria-label',t('Уменьшить масштаб')); }
@@ -436,6 +440,7 @@
     dialog.querySelector('[data-swap-direction]').textContent = t('Поменять направление');
     dialog.querySelectorAll('[data-dialog-cancel]').forEach(button => {
       if (button.textContent.trim() !== '×') button.textContent = t('Отмена');
+      else button.setAttribute('aria-label',t('Закрыть'));
     });
     dialog.querySelector('[data-dialog-save]').textContent = t('Сохранить связь');
     fillConnectionTypes();
@@ -568,7 +573,7 @@
         const curve = makeCurve(from,to);
         const related = !activeId || connection.fromSceneId === activeId || connection.toSceneId === activeId;
         const selected = connection.id === selectedConnectionId;
-        const opacity = activeId && !related ? '.13' : (selected ? '1' : '.85');
+        const opacity = selected ? '1' : (activeId && !related ? '.13' : '.85');
         extras.push('<path class="dmap-edge dmap-extra-edge-hit" data-connection-id="' + esc(connection.id) + '" data-edge-role="hit" d="' + curve.path + '" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"></path>');
         extras.push('<path class="dmap-edge dmap-extra-edge' + (selected ? ' is-selected' : '') + '" data-connection-id="' + esc(connection.id) + '" data-edge-role="line" d="' + curve.path + '" fill="none" stroke="' + color + '" stroke-width="' + (selected ? '3.2' : '2.25') + '" stroke-dasharray="' + esc(type.dash) + '" opacity="' + opacity + '" pointer-events="none"></path>');
         if (connection.directed) extras.push('<path class="dmap-edge-arrow" data-connection-id="' + esc(connection.id) + '" data-edge-role="arrow" d="' + curve.arrow + '" fill="' + color + '" opacity="' + opacity + '" pointer-events="all"></path>');
@@ -1047,13 +1052,15 @@
   function showMenu(x,y,target) {
     menu.dataset.sceneId = target.sceneId || '';
     menu.dataset.connectionId = target.connectionId || '';
+    const sceneIndex = target.sceneId ? getScenes().findIndex(scene => scene.id === target.sceneId) : -1;
+    const sceneCount = getScenes().length;
     const items = target.sceneId
       ? [
           ['edit',t('Редактировать сцену')],
           ['color',t('Изменить цвет нода')],
           ['connect',t('Добавить связь')],
-          ['earlier',t('Переместить раньше')],
-          ['later',t('Переместить позже')],
+          ['earlier',t('Переместить раньше'),sceneIndex <= 0],
+          ['later',t('Переместить позже'),sceneIndex < 0 || sceneIndex >= sceneCount-1],
           ['delete-scene',t('Удалить сцену')]
         ]
       : [
@@ -1063,7 +1070,7 @@
           ['change-direction',t('Изменить направление связи')],
           ['delete-connection',t('Удалить связь')]
         ];
-    menu.innerHTML = items.map(item => '<button type="button" role="menuitem" data-menu-action="' + item[0] + '">' + esc(item[1]) + '</button>').join('');
+    menu.innerHTML = items.map(item => '<button type="button" role="menuitem" data-menu-action="' + item[0] + '"' + (item[2] ? ' disabled aria-disabled="true"' : '') + '>' + esc(item[1]) + '</button>').join('');
     menu.hidden = false;
     const left = Math.min(window.innerWidth-220,Math.max(8,x));
     const top = Math.min(window.innerHeight-menu.offsetHeight-8,Math.max(8,y));
