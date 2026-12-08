@@ -27,8 +27,9 @@
     const stem = String(name || 'VIDEO').replace(/\.[^.]*$/, '').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80);
     return stem + '_FC_' + String(n).padStart(4,'0') + '_' + tc(seconds).replace(/[:.]/g,'-') + '.jpg';
   }
-  function stableFrameId(sourcePath,seconds) {
-    const value = String(sourcePath || '') + '::' + tc(seconds);
+  function stableFrameId(file,seconds) {
+    const sourcePath = file.relativePath || file.webkitRelativePath || file.name;
+    const value = [sourcePath,file.size || 0,file.lastModified || 0,tc(seconds)].join('::');
     let first = 0x811c9dc5, second = 0x9e3779b9;
     for (let i=0;i<value.length;i++) {
       const code = value.charCodeAt(i);
@@ -139,7 +140,7 @@
     const blob = await canvasBlob(canvas);
     const sourcePath = file.relativePath || file.webkitRelativePath || file.name;
     const filename = frameFilename(file.name, number, seconds);
-    const id = stableFrameId(sourcePath,seconds);
+    const id = stableFrameId(file,seconds);
     await api.addGeneratedMedia({
       id, filename, originalFilename: filename,
       relativePath: sourcePath + '::' + tc(seconds),
