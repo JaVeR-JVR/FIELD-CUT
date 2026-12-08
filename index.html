@@ -166,7 +166,7 @@
     function normName(s){return String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim()}
     function parseTimecode(name){const s=String(name||'');let m=s.match(/(?:^|\D)(\d{2})[:._-](\d{2})[:._-](\d{2})(?:[.,_-](\d{1,3}))?(?:\D|$)/);if(!m)return '';return `${m[1]}:${m[2]}:${m[3]}.${String(m[4]||'0').padEnd(3,'0')}`}
     function inferCamera(path){const p=String(path||'').toLowerCase();if(/cam[ _-]?a|camera[ _-]?a|камера[ _-]?а/.test(p))return 'Камера А';if(/cam[ _-]?b|camera[ _-]?b|камера[ _-]?b|pov|headcam/.test(p))return 'Камера B';return ''}
-    function createScene(title){return {id:uuid(),title:title||`Сцена ${String(scenes.length+1).padStart(2,'0')}`,items:[]}}
+    function createScene(title){let id=uuid();while(scenes.some(scene=>scene.id===id))id=uuid();return {id,title:title||`Сцена ${String(scenes.length+1).padStart(2,'0')}`,items:[]}}
 
     let directorNodeMap = {schemaVersion:1,layout:{},connections:[]};
     let projectExtras = {};
@@ -186,7 +186,7 @@
       return (Array.isArray(list) ? list : []).map(source => {
         const scene = source && typeof source === 'object' ? {...source} : {};
         let id = typeof scene.id === 'string' ? scene.id.trim() : '';
-        if (!id || used.has(id)) id = uuid();
+        if (!id || used.has(id)) { do { id = uuid(); } while (!id || used.has(id)); }
         used.add(id);
         scene.id = id;
         scene.title = String(scene.title || 'Сцена');
@@ -235,7 +235,7 @@
         if (usedConnectionKeys.has(fingerprint)) return null;
         usedConnectionKeys.add(fingerprint);
         let id = typeof record.id === 'string' ? record.id.trim() : '';
-        if (!id || usedConnectionIds.has(id)) id = uuid();
+        if (!id || usedConnectionIds.has(id)) { do { id = uuid(); } while (!id || usedConnectionIds.has(id)); }
         usedConnectionIds.add(id);
         return {...record,id,fromSceneId,toSceneId,type,directed,label,color};
       }).filter(Boolean);
