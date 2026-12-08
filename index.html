@@ -381,6 +381,14 @@
       next.splice(insert,0,moved);
       return commitSceneOrder(next);
     }
+    function setSceneOrder(sceneIds){
+      if(!Array.isArray(sceneIds)||sceneIds.length!==scenes.length)return false;
+      const byId=new Map(scenes.map(scene=>[scene.id,scene]));
+      const unique=new Set(sceneIds);
+      if(unique.size!==scenes.length||sceneIds.some(id=>!byId.has(id)))return false;
+      return commitSceneOrder(sceneIds.map(id=>byId.get(id)));
+    }
+
     function deleteScene(sceneId){if(scenes.length<=1){toast('В проекте должна остаться хотя бы одна сцена');return false}const i=scenes.findIndex(s=>s.id===sceneId);if(i<0)return false;const connectionCount=(directorNodeMap.connections||[]).filter(connection=>connection.fromSceneId===sceneId||connection.toSceneId===sceneId).length;if(connectionCount){const warning=window.FIELD_CUT_I18N?.t?.('Удалить эту сцену? Кадры будут перенесены в соседнюю сцену, а её дополнительные связи удалены.')||'Удалить эту сцену? Кадры будут перенесены в соседнюю сцену, а её дополнительные связи удалены.';const countLabel=window.FIELD_CUT_I18N?.t?.('Связей будет удалено: ')||'Связей будет удалено: ';if(!confirm(warning+' '+countLabel+connectionCount+'.'))return false}const [removed]=scenes.splice(i,1);const target=scenes[Math.max(0,i-1)];target.items.push(...removed.items);renderScenes();renderLibrary();updateTargetScenes();updateCounts();scheduleSave();toast(`Сцена удалена, ${removed.items.length} кадров перенесено`);return true}
 
 
@@ -503,6 +511,7 @@
       deleteScene: id => deleteScene(id),
       moveScene: (id,delta) => moveScene(id,delta),
       reorderScene: (sourceId,targetId,after) => reorderScene(sourceId,targetId,after),
+      setSceneOrder: sceneIds => setSceneOrder(sceneIds),
       addGeneratedMedia: async (meta,blob) => putMedia({...meta,blob}),
       refresh: () => { updateCameraFilter(); renderAll(); updateStorageInfo(); scheduleSave(); },
       getFolders: () => mediaFolders.map(f=>({...f})),
@@ -522,9 +531,9 @@
   })();
   </script>
   <link rel="stylesheet" href="fieldcut-media.css?v=5">
-  <link rel="stylesheet" href="fieldcut-node-map.css?v=5">
+  <link rel="stylesheet" href="fieldcut-node-map.css?v=6">
   <script src="fieldcut-i18n.js?v=3"></script>
   <script src="fieldcut-media.js?v=4"></script>
-  <script src="fieldcut-node-map.js?v=6"></script>
+  <script src="fieldcut-node-map.js?v=7"></script>
 </body>
 </html>
