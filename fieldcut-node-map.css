@@ -61,6 +61,7 @@
 .dmap-node-id{color:#625752}
 .dmap-node.is-reorder-mode{cursor:grab;border-style:dashed}
 .dmap-node.is-reorder-mode:active{cursor:grabbing}
+.dmap-node.is-reorder-dragging{z-index:5;border-color:#e7a2b0;box-shadow:0 0 0 1px #e7a2b055,0 12px 30px #000b;pointer-events:none}
 .dmap-empty-overlay[hidden]{display:none!important}
 .dmap-empty-overlay{position:absolute;inset:0;display:grid;place-items:center;padding:25px;color:#82766f;font:9px var(--mono);letter-spacing:.08em;text-transform:uppercase;text-align:center;pointer-events:none}
 .dmap-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;padding:5px 10px;border-top:1px solid #302724;background:#141110;color:#988b83;font:7px var(--mono);letter-spacing:.06em}

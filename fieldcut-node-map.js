@@ -399,7 +399,7 @@
 
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('resize', onWindowResize);
@@ -525,6 +525,12 @@
       drawEdges();
       return;
     }
+    const previousRects = new Map();
+    if (pointerAction && pointerAction.type === 'reorder' && pointerAction.active) {
+      nodesLayer.querySelectorAll('[data-node-id]').forEach(node => {
+        previousRects.set(node.dataset.nodeId,node.getBoundingClientRect());
+      });
+    }
     const related = getRelatedSceneIds();
     nodesLayer.innerHTML = scenes.map((scene,index) => {
       const layout = layoutFor(scene.id);
@@ -535,6 +541,7 @@
       if (connectMode && scene.id === connectSourceId) classes.push('is-connect-source');
       if (connectMode && connectSourceId && scene.id !== connectSourceId) classes.push('is-connect-target');
       if (reorderMode) classes.push('is-reorder-mode');
+      if (pointerAction && pointerAction.type === 'reorder' && pointerAction.active && pointerAction.id === scene.id) classes.push('is-reorder-dragging');
       if (related.active && !related.ids.has(scene.id) && !(connectMode && connectSourceId)) classes.push('is-dimmed');
       if (related.ids.has(scene.id)) classes.push('is-related');
       const count = Number(scene.itemsCount) || 0;
@@ -552,6 +559,22 @@
       '</article>';
     }).join('');
     applyHighlight();
+
+    if (previousRects.size && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      const scale = Math.max(MIN_ZOOM,ui.view.zoom || 1);
+      nodesLayer.querySelectorAll('[data-node-id]').forEach(node => {
+        const previous = previousRects.get(node.dataset.nodeId);
+        if (!previous || typeof node.animate !== 'function') return;
+        const current = node.getBoundingClientRect();
+        const dx = (previous.left-current.left)/scale;
+        const dy = (previous.top-current.top)/scale;
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+        node.animate(
+          [{transform:'translate(' + dx + 'px,' + dy + 'px)'},{transform:'translate(0,0)'}],
+          {duration:170,easing:'cubic-bezier(.2,.72,.25,1)'}
+        );
+      });
+    }
   }
 
   const EDGE_LANE_GAP = 36;
@@ -833,14 +856,13 @@
           type:'reorder',
           pointerId:event.pointerId,
           id:node.dataset.nodeId,
-          element:node,
           startX:event.clientX,
           startY:event.clientY,
+          startOrder:getScenes().map(scene => scene.id),
           active:false,
-          targetId:null,
-          after:false
+          changed:false
         };
-        node.setPointerCapture(event.pointerId);
+        viewport.setPointerCapture(event.pointerId);
         event.preventDefault();
       }
       return;
@@ -881,16 +903,49 @@
       mapData = previous;
       pointerAction.next = {x,y};
     } else if (pointerAction.type === 'reorder') {
-      const under = document.elementFromPoint(event.clientX,event.clientY);
-      const target = under && under.closest('[data-node-id]');
-      nodesLayer.querySelectorAll('.is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
-      if (target && target.dataset.nodeId !== pointerAction.id) {
-        target.classList.add('is-drop-target');
-        pointerAction.targetId = target.dataset.nodeId;
-        const rect = target.getBoundingClientRect();
-        pointerAction.after = event.clientX > rect.left + rect.width/2;
-      } else pointerAction.targetId = null;
+      reorderAtPointer(event);
     }
+  }
+
+  function reorderAtPointer(event) {
+    const action = pointerAction;
+    const viewportRect = viewport.getBoundingClientRect();
+    const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
+    const worldX = (event.clientX-viewportRect.left-ui.view.x)/zoom;
+    const worldY = (event.clientY-viewportRect.top-ui.view.y)/zoom;
+    const scenes = getScenes();
+    let target = null;
+
+    // Hit-test against the final model coordinates, not animated DOM rects.
+    // FLIP can move elements between slots; that must not move their drop zones.
+    for (let index=scenes.length-1; index>=0; index--) {
+      const scene = scenes[index];
+      if (scene.id === action.id) continue;
+      const point = layoutFor(scene.id);
+      if (worldX >= point.x && worldX <= point.x+NODE_W && worldY >= point.y && worldY <= point.y+NODE_H) {
+        target = scene;
+        break;
+      }
+    }
+    if (!target) return;
+
+    const midpoint = layoutFor(target.id).x + NODE_W/2;
+    const deadZone = Math.min(NODE_W*0.06,12/zoom);
+    let after;
+    if (worldX < midpoint-deadZone) after = false;
+    else if (worldX > midpoint+deadZone) after = true;
+    else return;
+
+    const sourceIndex = scenes.findIndex(scene => scene.id === action.id);
+    const targetIndex = scenes.findIndex(scene => scene.id === target.id);
+    if (sourceIndex < 0 || targetIndex < 0) return;
+
+    // Calculate the final index after source removal. Do not issue no-op
+    // reorder calls while the pointer remains on the already-correct side.
+    const resultingIndex = targetIndex + (after ? 1 : 0) - (sourceIndex < targetIndex ? 1 : 0);
+    if (resultingIndex === sourceIndex) return;
+
+    if (api.reorderScene(action.id,target.id,after)) action.changed = true;
   }
 
   function onPointerUp(event) {
@@ -907,14 +962,33 @@
     } else if (action.type === 'pan' && action.active) {
       saveUIState();
     } else if (action.type === 'reorder') {
-      nodesLayer.querySelectorAll('.is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
-      if (action.active && action.targetId) {
-        api.reorderScene(action.id, action.targetId, action.after);
-        setStatus(t('Порядок сцен обновлён.'));
-      }
+      const movedNode = Array.from(nodesLayer.querySelectorAll('[data-node-id]'))
+        .find(node => node.dataset.nodeId === action.id);
+      if (movedNode) movedNode.classList.remove('is-reorder-dragging');
+      if (action.changed) setStatus(t('Порядок сцен обновлён.'));
     } else if (action.type === 'window') {
       saveUIState();
     }
+  }
+
+  function cancelReorderAction(action) {
+    if (!action || action.type !== 'reorder') return false;
+    pointerAction = null;
+    if (action.active && Array.isArray(action.startOrder)) {
+      api.setSceneOrder(action.startOrder);
+      ignoreClickUntil = Date.now() + 260;
+      setStatus(t('Перестановка отменена.'));
+    }
+    return true;
+  }
+
+  function onPointerCancel(event) {
+    if (!pointerAction || event.pointerId !== pointerAction.pointerId) return;
+    if (pointerAction.type === 'reorder') {
+      cancelReorderAction(pointerAction);
+      return;
+    }
+    onPointerUp(event);
   }
 
   function onWheel(event) {
@@ -1229,6 +1303,13 @@
       event.preventDefault();
     }
     if (event.key === 'Escape') {
+      if (pointerAction && pointerAction.type === 'reorder') {
+        const action = pointerAction;
+        cancelReorderAction(action);
+        try {
+          if (viewport.hasPointerCapture(action.pointerId)) viewport.releasePointerCapture(action.pointerId);
+        } catch (_) {}
+      }
       hideMenu();
       if (connectMode) {
         cancelConnectionMode();
