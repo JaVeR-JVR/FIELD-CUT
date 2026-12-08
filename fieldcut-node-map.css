@@ -41,6 +41,8 @@
 .dmap-node:hover{border-color:#9c7772;box-shadow:0 12px 28px #000b}
 .dmap-node.is-active,.dmap-node.is-pinned{border-color:#e7a2b0;box-shadow:0 0 0 1px #e7a2b055,0 12px 30px #000b}
 .dmap-node.is-connect-source{border-color:#d4a36f;box-shadow:0 0 0 2px #d4a36f66}
+.dmap-node.is-connect-target{border-style:dashed;border-color:#74604e;box-shadow:0 0 0 1px #d4a36f22}
+.dmap-node.is-connect-target:hover{border-color:#d4a36f;box-shadow:0 0 0 2px #d4a36f66}
 .dmap-node.is-related{border-color:#85746b}
 .dmap-node.is-dimmed{opacity:.32}
 .dmap-node.is-drop-target{outline:2px solid #e7a2b0;outline-offset:4px}
