@@ -180,7 +180,7 @@
   const rendered = new WeakMap();
   const attrOriginals = new WeakMap();
   const attrRendered = new WeakMap();
-  let lang = 'ru';
+  let lang = 'en';
 
   function getOriginal(node) {
     const current = node.nodeValue || '';
@@ -254,7 +254,7 @@
     try { localStorage.setItem(KEY, lang); } catch (_) {}
   }
   const toggle = document.getElementById('langToggle');
-  try { lang = localStorage.getItem(KEY) === 'en' ? 'en' : 'ru'; } catch (_) { lang = 'ru'; }
+  try { lang = localStorage.getItem(KEY) === 'ru' ? 'ru' : 'en'; } catch (_) { lang = 'en'; }
   if (toggle) toggle.addEventListener('click', () => applyLanguage(lang === 'en' ? 'ru' : 'en'));
   applyLanguage(lang);
 
