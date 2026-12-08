@@ -66,6 +66,8 @@
 .dmap-context-menu[hidden]{display:none}
 .dmap-context-menu button{display:block;width:100%;padding:8px 9px;border:0;background:transparent;color:#d9cec6;text-align:left;font:8px var(--mono);cursor:pointer}
 .dmap-context-menu button:hover{background:#2a1c1e;color:#f2b5bf}
+.dmap-context-menu button:disabled{opacity:.35;cursor:not-allowed}
+.dmap-context-menu button:disabled:hover{background:transparent;color:#897a72}
 .dmap-dialog{width:min(420px,calc(100vw - 24px));padding:0;border:1px solid #66514a;background:#171312;color:#f5f0eb;box-shadow:0 20px 70px #000d}
 .dmap-dialog::backdrop{background:#000b;backdrop-filter:blur(3px)}
 .dmap-dialog form{margin:0}
