@@ -55,3 +55,12 @@
 .video-extract-panel{opacity:0;transform:translateY(16px);transition:opacity .32s ease,transform .42s cubic-bezier(.2,.75,.25,1)}
 .video-extract-panel.is-visible{opacity:1;transform:translateY(0)}
 @media(prefers-reduced-motion:reduce){.video-extract-panel{transition:none;transform:none}}
+
+
+/* Shared JVR social footer */
+.footer-social{margin-top:22px;padding-top:15px;border-top:1px solid var(--line)}
+.footer-social-label{color:var(--muted);font:9px var(--mono);letter-spacing:.1em;margin-bottom:10px}
+.social-list{display:flex;flex-wrap:wrap;gap:8px 18px;font:9px var(--mono);letter-spacing:.06em}
+.social-list a{color:var(--muted);text-decoration:none;border-bottom:1px solid transparent;padding:4px 0}
+.social-list a:hover{color:var(--white);border-color:var(--sakura)}
+@media(max-width:600px){.social-list{gap:9px 14px}}
