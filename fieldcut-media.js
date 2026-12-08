@@ -3,6 +3,7 @@
   'use strict';
   const $ = (s, root=document) => root.querySelector(s);
   const api = window.FIELD_CUT_API;
+  const tr = value => window.FIELD_CUT_I18N?.t?.(value) ?? value;
   if (!api) { console.error('FIELD CUT API unavailable'); return; }
   const imageExt = /\.(jpe?g|png|webp|gif|avif|heic|heif|bmp|tiff?)$/i;
   const videoExt = /\.(mp4|mov|m4v|webm|mkv|avi|mpg|mpeg|3gp)$/i;
@@ -262,7 +263,7 @@
   }
 
   function createBin() {
-    const name = prompt('Название папки / BIN:');
+    const name = prompt(tr('Название папки / BIN:'));
     if (!name) return;
     try { api.createFolder(name); } catch (error) { api.toast(error.message); }
   }
@@ -270,7 +271,7 @@
     const id = api.getActiveFolder();
     const folder = api.getFolders().find(item => item.id === id);
     if (!folder) return;
-    const name = prompt('Новое название папки:', folder.name);
+    const name = prompt(tr('Новое название папки:'), folder.name);
     if (!name) return;
     try { api.renameFolder(id, name); } catch (error) { api.toast(error.message); }
   }
@@ -278,7 +279,7 @@
     const id = api.getActiveFolder();
     const folder = api.getFolders().find(item => item.id === id);
     if (!folder) return;
-    if (!confirm('Удалить папку «' + folder.name + '»? Фотографии останутся в медиатеке и перейдут в «Без папки».')) return;
+    if (!confirm(tr('Удалить папку «') + folder.name + tr('»? Фотографии останутся в медиатеке и перейдут в «Без папки».'))) return;
     await api.deleteFolder(id);
   }
 
