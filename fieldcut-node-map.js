@@ -528,8 +528,9 @@
       if (scene.id === pinnedSceneId) classes.push('is-pinned');
       if (scene.id === hoveredSceneId) classes.push('is-hovered');
       if (connectMode && scene.id === connectSourceId) classes.push('is-connect-source');
+      if (connectMode && connectSourceId && scene.id !== connectSourceId) classes.push('is-connect-target');
       if (reorderMode) classes.push('is-reorder-mode');
-      if (related.active && !related.ids.has(scene.id)) classes.push('is-dimmed');
+      if (related.active && !related.ids.has(scene.id) && !(connectMode && connectSourceId)) classes.push('is-dimmed');
       if (related.ids.has(scene.id)) classes.push('is-related');
       const count = Number(scene.itemsCount) || 0;
       return '<article class="' + classes.join(' ') + '" data-node-id="' + esc(scene.id) + '" tabindex="0" role="group" aria-label="' + esc(t('СЦЕНА') + ' ' + String(index+1).padStart(2,'0') + ' / ' + (scene.title || '')) + '" style="left:' + layout.x + 'px;top:' + layout.y + 'px;--node-accent:' + color + '">' +
@@ -562,7 +563,7 @@
     }
     root.querySelector('[data-primary-edges]').innerHTML = mainMarkup.join('');
 
-    const activeId = hoveredSceneId || pinnedSceneId || connectSourceId;
+    const activeIds = new Set([hoveredSceneId || pinnedSceneId || connectSourceId, connectMode ? connectSourceId : null].filter(Boolean));
     const extras = [];
     if (showConnections) {
       (mapData.connections || []).forEach(connection => {
@@ -572,7 +573,7 @@
         const type = getType(connection.type);
         const color = connection.color || type.color;
         const curve = makeCurve(from,to);
-        const related = !activeId || connection.fromSceneId === activeId || connection.toSceneId === activeId;
+        const related = !activeIds.size || activeIds.has(connection.fromSceneId) || activeIds.has(connection.toSceneId);
         const selected = connection.id === selectedConnectionId;
         const opacity = selected ? '1' : (activeId && !related ? '.13' : '.85');
         extras.push('<path class="dmap-edge dmap-extra-edge-hit" data-connection-id="' + esc(connection.id) + '" data-edge-role="hit" d="' + curve.path + '" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"></path>');
@@ -651,13 +652,12 @@
   }
 
   function getRelatedSceneIds() {
-    const active = hoveredSceneId || pinnedSceneId || connectSourceId;
-    const ids = new Set();
-    if (!active) return {active:false,ids};
-    ids.add(active);
+    const activeIds = new Set([hoveredSceneId || pinnedSceneId || connectSourceId, connectMode ? connectSourceId : null].filter(Boolean));
+    const ids = new Set(activeIds);
+    if (!activeIds.size) return {active:false,ids};
     (mapData.connections || []).forEach(connection => {
-      if (connection.fromSceneId === active) ids.add(connection.toSceneId);
-      if (connection.toSceneId === active) ids.add(connection.fromSceneId);
+      if (activeIds.has(connection.fromSceneId)) ids.add(connection.toSceneId);
+      if (activeIds.has(connection.toSceneId)) ids.add(connection.fromSceneId);
     });
     return {active:true,ids};
   }
@@ -669,7 +669,8 @@
       const id = node.dataset.nodeId;
       node.classList.toggle('is-active', id === (hoveredSceneId || pinnedSceneId || connectSourceId));
       node.classList.toggle('is-related', related.ids.has(id));
-      node.classList.toggle('is-dimmed', related.active && !related.ids.has(id));
+      node.classList.toggle('is-connect-target', !!(connectMode && connectSourceId && id !== connectSourceId && id !== hoveredSceneId));
+      node.classList.toggle('is-dimmed', related.active && !related.ids.has(id) && !(connectMode && connectSourceId));
     });
     drawEdges();
   }
