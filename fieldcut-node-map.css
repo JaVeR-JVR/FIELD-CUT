@@ -73,6 +73,7 @@
 .dmap-dialog-head small{display:block;color:#b8888d;font:7px var(--mono);letter-spacing:.1em}
 .dmap-dialog-head strong{display:block;margin-top:4px;font-size:13px}
 .dmap-dialog-body{display:grid;gap:13px;padding:15px}
+.dmap-dialog-pair{padding:9px 10px;border:1px solid #3c302c;background:#0d0b0b;color:#e7a2b0;font:9px var(--mono);letter-spacing:.03em;overflow-wrap:anywhere}
 .dmap-field{display:block;min-width:0}
 .dmap-field>span{display:block;margin-bottom:5px;color:#a99b92;font:8px var(--mono);letter-spacing:.07em;text-transform:uppercase}
 .dmap-field input[type=text],.dmap-field select{width:100%;min-height:34px;padding:7px 8px;border:1px solid #4a3b36;background:#0d0b0b;color:#f2ece5;font-size:11px}
