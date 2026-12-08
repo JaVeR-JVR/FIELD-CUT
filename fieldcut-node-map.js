@@ -543,12 +543,53 @@
     applyHighlight();
   }
 
+  const EDGE_LANE_GAP = 36;
+  const EDGE_LANE_CLEARANCE = 34;
+
+  function getConnectionLanePlan(scenes) {
+    const indexById = new Map(scenes.map((scene,index) => [scene.id,index]));
+    const layouts = scenes.map(scene => layoutFor(scene.id));
+    const minTop = layouts.reduce((value,point) => Math.min(value,point.y),Infinity);
+    const maxBottom = layouts.reduce((value,point) => Math.max(value,point.y + NODE_H),-Infinity);
+    const byId = new Map();
+    let backwardCount = 0;
+    let forwardCount = 0;
+
+    if (showConnections) {
+      (mapData.connections || []).forEach(connection => {
+        if (!indexById.has(connection.fromSceneId) || !indexById.has(connection.toSceneId)) return;
+        const fromIndex = indexById.get(connection.fromSceneId);
+        const toIndex = indexById.get(connection.toSceneId);
+        const backward = toIndex < fromIndex;
+        const side = backward ? 'top' : 'bottom';
+        const lane = backward ? backwardCount++ : forwardCount++;
+        const y = backward
+          ? minTop - EDGE_LANE_CLEARANCE - lane * EDGE_LANE_GAP
+          : maxBottom + EDGE_LANE_CLEARANCE + lane * EDGE_LANE_GAP;
+        byId.set(connection.id,{side,lane,y});
+      });
+    }
+
+    return {
+      byId,
+      backwardCount,
+      forwardCount,
+      minTop:Number.isFinite(minTop) ? minTop : 0,
+      maxBottom:Number.isFinite(maxBottom) ? maxBottom : 0
+    };
+  }
+
   function drawEdges() {
     if (!svgLayer || !world) return;
     const scenes = getScenes();
     const positions = scenes.map(scene => ({id:scene.id,center:getNodeCenter(scene.id),layout:layoutFor(scene.id)}));
+    const lanePlan = getConnectionLanePlan(scenes);
     const maxX = positions.reduce((max,item) => Math.max(max,item.layout.x + NODE_W + 500),1600);
-    const maxY = positions.reduce((max,item) => Math.max(max,item.layout.y + NODE_H + 400),900);
+    const maxNodeBottom = positions.reduce((max,item) => Math.max(max,item.layout.y + NODE_H + 400),900);
+    const maxLaneBottom = lanePlan.forwardCount
+      ? lanePlan.maxBottom + EDGE_LANE_CLEARANCE + (lanePlan.forwardCount-1)*EDGE_LANE_GAP + 220
+      : 900;
+    const maxY = Math.max(maxNodeBottom,maxLaneBottom);
     world.style.width = maxX + 'px';
     world.style.height = maxY + 'px';
     svgLayer.setAttribute('width', maxX);
@@ -570,10 +611,11 @@
       (mapData.connections || []).forEach(connection => {
         const from = layoutFor(connection.fromSceneId);
         const to = layoutFor(connection.toSceneId);
-        if (!from || !to) return;
+        const lane = lanePlan.byId.get(connection.id);
+        if (!lane) return;
         const type = getType(connection.type);
         const color = connection.color || type.color;
-        const curve = makeCurve(from,to);
+        const curve = makeLaneCurve(from,to,lane.side,lane.y);
         const related = !activeIds.size || activeIds.has(connection.fromSceneId) || activeIds.has(connection.toSceneId);
         const selected = connection.id === selectedConnectionId;
         const opacity = selected ? '1' : (activeIds.size && !related ? '.13' : '.85');
@@ -581,56 +623,17 @@
         extras.push('<path class="dmap-edge dmap-extra-edge' + (selected ? ' is-selected' : '') + '" data-connection-id="' + esc(connection.id) + '" data-edge-role="line" d="' + curve.path + '" fill="none" stroke="' + color + '" stroke-width="' + (selected ? '3.2' : '2.25') + '" stroke-dasharray="' + esc(type.dash) + '" opacity="' + opacity + '" pointer-events="none"></path>');
         if (connection.directed) extras.push('<path class="dmap-edge-arrow" data-connection-id="' + esc(connection.id) + '" data-edge-role="arrow" d="' + curve.arrow + '" fill="' + color + '" opacity="' + opacity + '" pointer-events="all"></path>');
         if (connection.label) {
-          const midX = (curve.start.x + curve.end.x) / 2;
-          const midY = (curve.start.y + curve.end.y) / 2 - 9;
-          extras.push('<text class="dmap-edge-label" data-connection-id="' + esc(connection.id) + '" data-edge-role="label" x="' + midX + '" y="' + midY + '" text-anchor="middle" fill="' + color + '" opacity="' + opacity + '">' + esc(connection.label) + '</text>');
+          extras.push('<text class="dmap-edge-label" data-connection-id="' + esc(connection.id) + '" data-edge-role="label" x="' + curve.label.x + '" y="' + curve.label.y + '" text-anchor="middle" fill="' + color + '" opacity="' + opacity + '">' + esc(connection.label) + '</text>');
         }
       });
     }
     root.querySelector('[data-extra-edges]').innerHTML = extras.join('');
   }
 
-  function updateEdgesForScene(sceneId) {
-    if (!svgLayer) return;
-    const scenes = getScenes();
-    const sceneIndex = scenes.findIndex(scene => scene.id === sceneId);
-    if (sceneIndex < 0) return;
-    const movedPosition = layoutFor(sceneId);
-    const nextWidth = Math.max(parseFloat(world.style.width) || 1600,movedPosition.x + NODE_W + 500);
-    const nextHeight = Math.max(parseFloat(world.style.height) || 900,movedPosition.y + NODE_H + 400);
-    if (nextWidth !== parseFloat(world.style.width) || nextHeight !== parseFloat(world.style.height)) {
-      world.style.width = nextWidth + 'px';
-      world.style.height = nextHeight + 'px';
-      svgLayer.setAttribute('width',nextWidth);
-      svgLayer.setAttribute('height',nextHeight);
-      svgLayer.setAttribute('viewBox','0 0 ' + nextWidth + ' ' + nextHeight);
-    }
-    const primaryGroup = root.querySelector('[data-primary-edges]');
-    const pairs = [];
-    if (sceneIndex > 0) pairs.push([scenes[sceneIndex-1],scenes[sceneIndex]]);
-    if (sceneIndex < scenes.length-1) pairs.push([scenes[sceneIndex],scenes[sceneIndex+1]]);
-    pairs.forEach(([fromScene,toScene]) => {
-      const selector = '[data-primary-from="' + CSS.escape(fromScene.id) + '"][data-primary-to="' + CSS.escape(toScene.id) + '"]';
-      const curve = makeCurve(layoutFor(fromScene.id),layoutFor(toScene.id));
-      primaryGroup.querySelectorAll(selector).forEach(element => {
-        element.setAttribute('d',element.dataset.edgeRole === 'arrow' ? curve.arrow : curve.path);
-      });
-    });
-    const extraGroup = root.querySelector('[data-extra-edges]');
-    (mapData.connections || []).forEach(connection => {
-      if (connection.fromSceneId !== sceneId && connection.toSceneId !== sceneId) return;
-      const curve = makeCurve(layoutFor(connection.fromSceneId),layoutFor(connection.toSceneId));
-      const selector = '[data-connection-id="' + CSS.escape(connection.id) + '"]';
-      extraGroup.querySelectorAll(selector).forEach(element => {
-        const role = element.dataset.edgeRole;
-        if (role === 'label') {
-          element.setAttribute('x',(curve.start.x + curve.end.x)/2);
-          element.setAttribute('y',(curve.start.y + curve.end.y)/2 - 9);
-        } else {
-          element.setAttribute('d',role === 'arrow' ? curve.arrow : curve.path);
-        }
-      });
-    });
+  function updateEdgesForScene() {
+    // All links use shared outer lanes. Moving one node can change the global
+    // bounds, so redraw all paths instead of updating only incident edges.
+    drawEdges();
   }
 
   function makeCurve(from,to) {
@@ -650,6 +653,39 @@
     const baseX = end.x - ux*10, baseY = end.y - uy*10;
     const arrow = 'M ' + end.x + ' ' + end.y + ' L ' + (baseX+px*5) + ' ' + (baseY+py*5) + ' L ' + (baseX-px*5) + ' ' + (baseY-py*5) + ' Z';
     return {path,arrow,start,end};
+  }
+
+  function makeLaneCurve(from,to,side,laneY) {
+    const sign = side === 'top' ? -1 : 1;
+    const start = {x:from.x + NODE_W/2,y:from.y + (sign < 0 ? 0 : NODE_H)};
+    const end = {x:to.x + NODE_W/2,y:to.y + (sign < 0 ? 0 : NODE_H)};
+    const startBend = Math.min(52,Math.max(18,Math.abs(laneY-start.y)*0.55));
+    const endBend = Math.min(52,Math.max(18,Math.abs(end.y-laneY)*0.55));
+    const startControl = {x:start.x,y:start.y + sign*startBend};
+    const endControl = {x:end.x,y:end.y + sign*endBend};
+    const path = 'M ' + start.x + ' ' + start.y +
+      ' C ' + startControl.x + ' ' + startControl.y + ', ' + start.x + ' ' + laneY + ', ' + start.x + ' ' + laneY +
+      ' L ' + end.x + ' ' + laneY +
+      ' C ' + end.x + ' ' + laneY + ', ' + endControl.x + ' ' + endControl.y + ', ' + end.x + ' ' + end.y;
+
+    const tangentX = end.x - endControl.x;
+    const tangentY = end.y - endControl.y;
+    const tangentLength = Math.hypot(tangentX,tangentY) || 1;
+    const ux = tangentX/tangentLength;
+    const uy = tangentY/tangentLength;
+    const px = -uy, py = ux;
+    const baseX = end.x - ux*11;
+    const baseY = end.y - uy*11;
+    const arrow = 'M ' + end.x + ' ' + end.y +
+      ' L ' + (baseX+px*5) + ' ' + (baseY+py*5) +
+      ' L ' + (baseX-px*5) + ' ' + (baseY-py*5) + ' Z';
+    return {
+      path,
+      arrow,
+      start,
+      end,
+      label:{x:(start.x+end.x)/2,y:laneY-8}
+    };
   }
 
   function getRelatedSceneIds() {
@@ -910,6 +946,9 @@
       maxX = Math.max(maxX,point.x + NODE_W);
       maxY = Math.max(maxY,point.y + NODE_H);
     }
+    const lanes = getConnectionLanePlan(scenes);
+    if (lanes.backwardCount) minY = Math.min(minY,lanes.minTop-EDGE_LANE_CLEARANCE-(lanes.backwardCount-1)*EDGE_LANE_GAP);
+    if (lanes.forwardCount) maxY = Math.max(maxY,lanes.maxBottom+EDGE_LANE_CLEARANCE+(lanes.forwardCount-1)*EDGE_LANE_GAP);
     const width = Math.max(1,viewport.clientWidth-70);
     const height = Math.max(1,viewport.clientHeight-70);
     const zoom = Math.min(1.35,width/(maxX-minX),height/(maxY-minY));
