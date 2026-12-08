@@ -108,6 +108,7 @@
     'Метаданные сохранены': 'Metadata saved',
     'Проект полностью очищен': 'Project cleared',
     'Новая сцена добавлена': 'New scene added',
+    'Новая сцена добавлена.': 'New scene added.',
     'В проекте должна остаться хотя бы одна сцена': 'At least one scene must remain in the project',
     'Не удалось очистить проект: ': 'Could not clear the project: ',
     'Локальное хранилище недоступно': 'Local storage unavailable',
@@ -142,8 +143,6 @@
     'Вправо': 'Move right',
     'Метаданные': 'Metadata',
     'Убрать из плана': 'Remove from timeline',
-    'Оригинальный путь': 'Original path',
-    'Отмена': 'Cancel',
     'Название папки / BIN': 'Folder / BIN name',
     'Удалить папку «': 'Delete folder “',
     '»? Фотографии останутся в медиатеке и перейдут в «Без папки».': '”? Photos will remain in the media library and move to “Unfiled”.',
@@ -158,8 +157,6 @@
     'Не удалось создать JPEG-кадр.': 'Could not create a JPEG frame.',
     'Canvas недоступен в этом браузере.': 'Canvas is unavailable in this browser.',
     'Видеокадр недоступен после перемотки.': 'Video frame is unavailable after seeking.',
-    'ВСЕ МЕДИА': 'ALL MEDIA',
-    'БЕЗ ПАПКИ': 'UNFILED',
     'LOCAL STORAGE UNAVAILABLE': 'LOCAL STORAGE UNAVAILABLE',
     'Сначала останови извлечение видео.': 'Stop video extraction before clearing the project.',
     'Открыть карту': 'Open node map',
@@ -210,7 +207,6 @@
     'Добавить связь': 'Add connection',
     'Переместить раньше': 'Move earlier',
     'Переместить позже': 'Move later',
-    'Удалить сцену': 'Delete scene',
     'Нельзя соединить сцену с самой собой.': 'A scene cannot be connected to itself.',
     'Такая связь уже существует.': 'This connection already exists.',
     'Связь сохранена.': 'Connection saved.',
@@ -223,8 +219,6 @@
     'Удалить эту сцену? Кадры будут перенесены в предыдущую сцену, а её дополнительные связи удалены.': 'Delete this scene? Its shots will be moved to an adjacent scene, and its additional connections will be removed.',
     'Связей будет удалено: ': 'Connections to be removed: ',
     'Обычная последовательность': 'Main sequence',
-    'Закрыть': 'Close',
-    'Отмена': 'Cancel'
   };
   const patterns = [
     [/^Создана папка проекта: /, 'Project folder created: '],
