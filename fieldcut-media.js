@@ -38,8 +38,10 @@
     if (images.length) await api.importImages(images);
     if (videos.length) {
       videoQueue.push(...videos);
-      $('#videoQueueInfo').textContent = 'В очереди: ' + videoQueue.length + ' видео. Интервал — 4–10 секунд.';
+      $('#videoQueueInfo').textContent = 'В очереди: ' + videoQueue.length + ' видео. Интервал — 4–35 секунд; первый и последний кадры сохраняются всегда.';
       panel.classList.remove('hidden');
+      panel.classList.remove('is-visible');
+      requestAnimationFrame(() => panel.classList.add('is-visible'));
       $('#extractFramesBtn').disabled = false;
       status('Видео остаются на устройстве. Нажми «Извлечь кадры».');
       progress(0);
@@ -145,10 +147,16 @@
     try {
       await waitVideo(video, url);
       const duration = video.duration;
-      const frameCount = Math.max(1, Math.ceil(duration / interval));
-      for (let index = 0, seconds = 0; seconds < duration - 0.01; index++, seconds = index * interval) {
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error('Не удалось определить длительность видео.');
+      const lastFrameTime = Math.max(0, duration - Math.min(0.04, duration / 100));
+      const frameTimes = [0];
+      for (let seconds = interval; seconds < lastFrameTime - 0.01; seconds += interval) frameTimes.push(seconds);
+      if (lastFrameTime > 0.01 && Math.abs(frameTimes[frameTimes.length - 1] - lastFrameTime) > 0.05) frameTimes.push(lastFrameTime);
+      const frameCount = frameTimes.length;
+      for (let index = 0; index < frameTimes.length; index++) {
         if (cancel) break;
-        if (index > 0) await seek(video, seconds);
+        const seconds = frameTimes[index];
+        if (seconds > 0) await seek(video, seconds);
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         if (!video.videoWidth || !video.videoHeight) throw new Error('Видеокадр недоступен после перемотки.');
         await saveFrame(video, file, seconds, index + 1, folderId, interval);
@@ -279,7 +287,7 @@
   $('#frameInterval').addEventListener('input', updateInterval);
   $('#extractFramesBtn').addEventListener('click', extractAll);
   $('#cancelExtractBtn').addEventListener('click', () => { cancel = true; $('#cancelExtractBtn').disabled = true; status('Останавливаю после текущего кадра…'); });
-  $('#closeVideoPanelBtn').addEventListener('click', () => { if (running) return; videoQueue = []; panel.classList.add('hidden'); });
+  $('#closeVideoPanelBtn').addEventListener('click', () => { if (running) return; videoQueue = []; panel.classList.remove('is-visible'); panel.classList.add('hidden'); });
   $('#createBinBtn').addEventListener('click', createBin);
   $('#renameBinBtn').addEventListener('click', renameBin);
   $('#deleteBinBtn').addEventListener('click', deleteBin);
