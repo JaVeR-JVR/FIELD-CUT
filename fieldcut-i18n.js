@@ -108,6 +108,7 @@
     'Метаданные сохранены': 'Metadata saved',
     'Проект полностью очищен': 'Project cleared',
     'Новая сцена добавлена': 'New scene added',
+    'Новая сцена добавлена.': 'New scene added.',
     'В проекте должна остаться хотя бы одна сцена': 'At least one scene must remain in the project',
     'Не удалось очистить проект: ': 'Could not clear the project: ',
     'Локальное хранилище недоступно': 'Local storage unavailable',
@@ -142,8 +143,6 @@
     'Вправо': 'Move right',
     'Метаданные': 'Metadata',
     'Убрать из плана': 'Remove from timeline',
-    'Оригинальный путь': 'Original path',
-    'Отмена': 'Cancel',
     'Название папки / BIN': 'Folder / BIN name',
     'Удалить папку «': 'Delete folder “',
     '»? Фотографии останутся в медиатеке и перейдут в «Без папки».': '”? Photos will remain in the media library and move to “Unfiled”.',
@@ -158,10 +157,75 @@
     'Не удалось создать JPEG-кадр.': 'Could not create a JPEG frame.',
     'Canvas недоступен в этом браузере.': 'Canvas is unavailable in this browser.',
     'Видеокадр недоступен после перемотки.': 'Video frame is unavailable after seeking.',
-    'ВСЕ МЕДИА': 'ALL MEDIA',
-    'БЕЗ ПАПКИ': 'UNFILED',
     'LOCAL STORAGE UNAVAILABLE': 'LOCAL STORAGE UNAVAILABLE',
-    'Сначала останови извлечение видео.': 'Stop video extraction before clearing the project.'
+    'Сначала останови извлечение видео.': 'Stop video extraction before clearing the project.',
+    'Обработка завершена.': 'Processing complete.',
+    'Остановлено. Можно продолжить обработку очереди.': 'Stopped. You can resume the queue.',
+    'Часть видео не удалось декодировать. Проверь кодек; MP4/H.264 поддерживается чаще всего.': 'Some videos could not be decoded. Check the codec; MP4/H.264 is usually the most compatible.',
+    'Открыть карту': 'Open node map',
+    'Нодовая карта': 'Director Node Map',
+    'СТРУКТУРА ПРОЕКТА': 'PROJECT STRUCTURE',
+    'Свернуть карту': 'Collapse map',
+    '＋ Сцена': '＋ Scene',
+    '＋ Связь': '＋ Connection',
+    'Отменить связь': 'Cancel connection',
+    'Переставить сцены': 'Reorder scenes',
+    'Завершить перестановку': 'Finish reordering',
+    'Авто-компоновка': 'Auto arrange',
+    'Связи: Вкл.': 'Connections: On',
+    'Связи: Выкл.': 'Connections: Off',
+    'Снять выделение': 'Clear selection',
+    'Вписать': 'Fit to view',
+    'Сброс': 'Reset view',
+    'СЦЕНА': 'SCENE',
+    'КАДРОВ': 'SHOTS',
+    'Меню сцены': 'Scene menu',
+    'Рабочая область нодовой карты': 'Node map workspace',
+    'Добавь сцену, чтобы увидеть структуру фильма.': 'Add a scene to see the film structure.',
+    'Выбери исходную сцену, затем целевую.': 'Choose a source scene, then a target scene.',
+    'Теперь выбери целевую сцену.': 'Now choose the target scene.',
+    'Режим перестановки: перетащи нод на другую сцену.': 'Reorder mode: drag a node onto another scene.',
+    'Перемещение нода меняет только его положение на карте.': 'Moving a node changes only its position on the map.',
+    'Порядок сцен обновлён.': 'Scene order updated.',
+    'Ноды расположены в основном порядке.': 'Nodes arranged in sequence order.',
+    'Настройка связи': 'Connection settings',
+    'Тип связи': 'Connection type',
+    'Подпись / заметка': 'Label / note',
+    'Цвет связи': 'Connection color',
+    'Направленная связь': 'Directed connection',
+    'Сохранить связь': 'Save connection',
+    'Удалить связь': 'Delete connection',
+    'Редактировать связь': 'Edit connection',
+    'Изменить тип связи': 'Change connection type',
+    'Изменить цвет связи': 'Change connection color',
+    'Изменить направление связи': 'Change connection direction',
+    'Необязательное пояснение': 'Optional note',
+    'Неизвестный тип': 'Unknown type',
+    'Общая связь': 'General',
+    'Причина / следствие': 'Cause / Effect',
+    'Параллельное действие': 'Parallel Action',
+    'Временная связь': 'Temporal',
+    'Визуальная перекличка': 'Visual Echo',
+    'Звуковой мост': 'Sound Bridge',
+    'Цвет нода': 'Node color',
+    'Редактировать сцену': 'Edit scene',
+    'Изменить цвет нода': 'Change node color',
+    'Добавить связь': 'Add connection',
+    'Переместить раньше': 'Move earlier',
+    'Переместить позже': 'Move later',
+    'Нельзя соединить сцену с самой собой.': 'A scene cannot be connected to itself.',
+    'Такая связь уже существует.': 'This connection already exists.',
+    'Связь сохранена.': 'Connection saved.',
+    'Связь удалена.': 'Connection deleted.',
+    'Отброшено некорректных связей: ': 'Invalid connections discarded: ',
+    'Уменьшить масштаб': 'Zoom out',
+    'Увеличить масштаб': 'Zoom in',
+    'ПРОБЕЛ + ПЕРЕТАСКИВАНИЕ / СРЕДНЯЯ КНОПКА · CTRL/CMD + КОЛЕСО': 'SPACE + DRAG / MIDDLE MOUSE · CTRL/CMD + WHEEL',
+    'Поменять направление': 'Reverse direction',
+    'Направление связи изменено.': 'Connection direction changed.',
+    'Удалить эту сцену? Кадры будут перенесены в соседнюю сцену, а её дополнительные связи удалены.': 'Delete this scene? Its shots will be moved to an adjacent scene, and its additional connections will be removed.',
+    'Связей будет удалено: ': 'Connections to be removed: ',
+    'Обычная последовательность': 'Main sequence',
   };
   const patterns = [
     [/^Создана папка проекта: /, 'Project folder created: '],
@@ -195,7 +259,7 @@
     [/ · Сцен: /g, ' · Scenes: ']
   ];
   const skipped = 'SCRIPT,STYLE,TEXTAREA,INPUT';
-  const protectedSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.timeline-note,.scene-title,.project-name,.footer-name,.brand-name';
+  const protectedSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.timeline-note,.scene-title,.project-name,.footer-name,.brand-name,.dmap-edge-label,.dmap-dialog-pair';
   const protectedAttributeSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.footer-name,.brand-name';
   const originals = new WeakMap();
   const rendered = new WeakMap();
@@ -273,6 +337,7 @@
       toggle.setAttribute('aria-label', lang === 'en' ? 'Switch to Russian' : 'Switch to English');
     }
     try { localStorage.setItem(KEY, lang); } catch (_) {}
+    window.dispatchEvent(new CustomEvent('fieldcut:language-changed', {detail:{lang}}));
   }
   const toggle = document.getElementById('langToggle');
   try { lang = localStorage.getItem(KEY) === 'ru' ? 'ru' : 'en'; } catch (_) { lang = 'en'; }

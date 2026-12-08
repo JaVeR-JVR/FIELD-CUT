@@ -1,0 +1,1237 @@
+/* FIELD CUT / DIRECTOR NODE MAP
+   A projection of the existing scene collection. It never owns scene records. */
+(() => {
+  'use strict';
+
+  const api = window.FIELD_CUT_API;
+  if (!api) return;
+
+  const STORAGE_KEY = 'field-cut-director-node-map-ui:v1';
+  const NODE_W = 232;
+  const NODE_H = 112;
+  const GRID_X = 292;
+  const GRID_Y = 150;
+  const MIN_ZOOM = 0.001;
+  const MAX_ZOOM = 1.8;
+
+  const TYPES = [
+    {id:'general', label:'Общая связь', color:'#a69a91', dash:'', directed:false},
+    {id:'cause-effect', label:'Причина / следствие', color:'#c52335', dash:'', directed:true},
+    {id:'parallel-action', label:'Параллельное действие', color:'#9b88ad', dash:'9 5', directed:false},
+    {id:'temporal', label:'Временная связь', color:'#c49a62', dash:'2 6', directed:true},
+    {id:'visual-echo', label:'Визуальная перекличка', color:'#e7a2b0', dash:'12 4 2 4', directed:false},
+    {id:'sound-bridge', label:'Звуковой мост', color:'#7da6a0', dash:'5 4', directed:true}
+  ];
+
+  let root = null;
+  let restoreTab = null;
+  let viewport = null;
+  let world = null;
+  let nodesLayer = null;
+  let svgLayer = null;
+  let menu = null;
+  let dialog = null;
+  let launchButton = null;
+  let mapData = {schemaVersion:1, layout:{}, connections:[]};
+  let hasSavedUIState = false;
+  let ui = readUIState();
+  let pinnedSceneId = null;
+  let hoveredSceneId = null;
+  let connectMode = false;
+  let connectSourceId = null;
+  let reorderMode = false;
+  let showConnections = true;
+  let selectedConnectionId = null;
+  let colorTargetSceneId = null;
+  let pointerAction = null;
+  let spaceDown = false;
+  let ignoreClickUntil = 0;
+  let saveUiFrame = 0;
+
+  const t = value => window.FIELD_CUT_I18N && window.FIELD_CUT_I18N.t
+    ? window.FIELD_CUT_I18N.t(value) : value;
+
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, char => ({
+      '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+    }[char]));
+  }
+
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function makeId() {
+    return window.crypto && typeof window.crypto.randomUUID === 'function'
+      ? window.crypto.randomUUID()
+      : 'fc-link-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+
+  function readUIState() {
+    const fallback = {
+      collapsed:false,
+      left:null,
+      top:16,
+      width:1080,
+      height:620,
+      view:{x:90,y:150,zoom:0.82}
+    };
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      if (!saved || typeof saved !== 'object') return fallback;
+      hasSavedUIState = true;
+      return {
+        collapsed:!!saved.collapsed,
+        left:Number.isFinite(saved.left) ? saved.left : fallback.left,
+        top:Number.isFinite(saved.top) ? saved.top : fallback.top,
+        width:Number.isFinite(saved.width) ? saved.width : fallback.width,
+        height:Number.isFinite(saved.height) ? saved.height : fallback.height,
+        view:{
+          x:Number.isFinite(saved.view && saved.view.x) ? saved.view.x : fallback.view.x,
+          y:Number.isFinite(saved.view && saved.view.y) ? saved.view.y : fallback.view.y,
+          zoom:Number.isFinite(saved.view && saved.view.zoom) ? saved.view.zoom : fallback.view.zoom
+        }
+      };
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function saveUIState() {
+    if (saveUiFrame) cancelAnimationFrame(saveUiFrame);
+    saveUiFrame = requestAnimationFrame(() => {
+      saveUiFrame = 0;
+      if (root && !ui.collapsed && window.innerWidth > 760) {
+        const rect = root.getBoundingClientRect();
+        ui.width = Math.round(rect.width);
+        ui.height = Math.round(rect.height);
+        ui.left = Math.round(rect.left);
+        ui.top = Math.round(rect.top);
+      }
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(ui)); } catch (_) {}
+    });
+  }
+
+  function clampWindow() {
+    if (!root || ui.collapsed) return;
+    const minWidth = Math.min(360, Math.max(300, window.innerWidth - 24));
+    const maxWidth = Math.max(minWidth, window.innerWidth - 24);
+    const maxHeight = Math.max(280, window.innerHeight - 24);
+    ui.width = Math.min(maxWidth, Math.max(minWidth, ui.width || Math.min(1080, maxWidth)));
+    ui.height = Math.min(maxHeight, Math.max(280, ui.height || Math.min(620, maxHeight)));
+    const left = ui.left == null ? (window.innerWidth - ui.width) / 2 : ui.left;
+    ui.left = Math.min(window.innerWidth - ui.width - 12, Math.max(12, left));
+    ui.top = Math.min(window.innerHeight - ui.height - 12, Math.max(12, ui.top || 12));
+    root.style.width = ui.width + 'px';
+    root.style.height = ui.height + 'px';
+    root.style.left = ui.left + 'px';
+    root.style.top = ui.top + 'px';
+  }
+
+  function getScenes() {
+    return typeof api.getScenes === 'function' ? api.getScenes() : [];
+  }
+
+  function getScene(id) {
+    return getScenes().find(scene => scene.id === id) || null;
+  }
+
+  function getType(id) {
+    return TYPES.find(type => type.id === id) || TYPES[0];
+  }
+
+  function layoutFor(id) {
+    return mapData.layout && Object.prototype.hasOwnProperty.call(mapData.layout,id)
+      ? mapData.layout[id] : {x:72,y:100,color:null};
+  }
+
+  function getNodeCenter(id) {
+    const point = layoutFor(id);
+    return {x:point.x + NODE_W / 2, y:point.y + NODE_H / 2};
+  }
+
+  function applyView() {
+    if (!world) return;
+    const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, ui.view.zoom || 1));
+    ui.view.zoom = zoom;
+    world.style.transform = 'translate(' + ui.view.x + 'px,' + ui.view.y + 'px) scale(' + zoom + ')';
+    const readout = root && root.querySelector('[data-zoom-readout]');
+    if (readout) readout.textContent = Math.round(zoom * 100) + '%';
+  }
+
+  function setStatus(message) {
+    const status = root && root.querySelector('[data-map-status]');
+    if (status) status.textContent = message;
+  }
+
+  function updateToolbar() {
+    if (!root) return;
+    const connect = root.querySelector('[data-action="connect"]');
+    const reorder = root.querySelector('[data-action="reorder"]');
+    const toggle = root.querySelector('[data-action="toggle-connections"]');
+    if (connect) {
+      connect.classList.toggle('active', connectMode);
+      connect.setAttribute('aria-pressed', String(connectMode));
+      connect.textContent = connectMode ? t('Отменить связь') : t('＋ Связь');
+    }
+    if (reorder) {
+      reorder.classList.toggle('active', reorderMode);
+      reorder.setAttribute('aria-pressed', String(reorderMode));
+    }
+    if (toggle) {
+      toggle.classList.toggle('active', showConnections);
+      toggle.setAttribute('aria-pressed', String(showConnections));
+      toggle.textContent = showConnections ? t('Связи: Вкл.') : t('Связи: Выкл.');
+    }
+    const add = root.querySelector('[data-action="add-scene"]');
+    if (add) add.textContent = t('＋ Сцена');
+    const arrange = root.querySelector('[data-action="arrange"]');
+    if (arrange) arrange.textContent = t('Авто-компоновка');
+    const fit = root.querySelector('[data-action="fit"]');
+    if (fit) fit.textContent = t('Вписать');
+    const reset = root.querySelector('[data-action="reset"]');
+    if (reset) reset.textContent = t('Сброс');
+    const clear = root.querySelector('[data-action="clear-selection"]');
+    if (clear) clear.textContent = t('Снять выделение');
+    const orderLabel = root.querySelector('[data-action="reorder"]');
+    if (orderLabel) orderLabel.textContent = reorderMode ? t('Завершить перестановку') : t('Переставить сцены');
+    if (launchButton) launchButton.textContent = t('Открыть карту');
+    const collapse = root.querySelector('[data-action="collapse"]');
+    if (collapse) collapse.setAttribute('aria-label', t('Свернуть карту'));
+    const title = root.querySelector('[data-window-title]');
+    if (title) title.textContent = t('Нодовая карта');
+    root.setAttribute('aria-label',t('Нодовая карта'));
+    const subtitle = root.querySelector('.dmap-head-copy small');
+    if (subtitle) subtitle.textContent = 'FIELD CUT / ' + t('СТРУКТУРА ПРОЕКТА');
+    const shortcuts = root.querySelector('.dmap-shortcuts');
+    if (shortcuts) shortcuts.textContent = t('ПРОБЕЛ + ПЕРЕТАСКИВАНИЕ / СРЕДНЯЯ КНОПКА · CTRL/CMD + КОЛЕСО');
+    const empty = root.querySelector('[data-map-empty]');
+    if (empty) empty.textContent = t('Добавь сцену, чтобы увидеть структуру фильма.');
+    const mapViewport = root.querySelector('[data-map-viewport]');
+    if (mapViewport) mapViewport.setAttribute('aria-label',t('Рабочая область нодовой карты'));
+    if (collapse) collapse.title = t('Свернуть карту');
+    const zoomOut = root.querySelector('[data-action="zoom-out"]');
+    if (zoomOut) { zoomOut.title = t('Уменьшить масштаб'); zoomOut.setAttribute('aria-label',t('Уменьшить масштаб')); }
+    const zoomIn = root.querySelector('[data-action="zoom-in"]');
+    if (zoomIn) { zoomIn.title = t('Увеличить масштаб'); zoomIn.setAttribute('aria-label',t('Увеличить масштаб')); }
+    updateStatus();
+  }
+
+  function updateStatus() {
+    if (!root) return;
+    if (connectMode) {
+      setStatus(connectSourceId ? t('Теперь выбери целевую сцену.') : t('Выбери исходную сцену, затем целевую.'));
+    } else if (reorderMode) {
+      setStatus(t('Режим перестановки: перетащи нод на другую сцену.'));
+    } else {
+      setStatus(t('Перемещение нода меняет только его положение на карте.'));
+    }
+  }
+
+  function setCollapsed(value) {
+    ui.collapsed = !!value;
+    if (root) root.hidden = ui.collapsed;
+    if (!ui.collapsed) clampWindow();
+    if (restoreTab) restoreTab.hidden = !ui.collapsed;
+    saveUIState();
+  }
+
+  function bringToFront() {
+    if (!root) return;
+    root.style.zIndex = '120';
+  }
+
+  function buildUI() {
+    root = document.createElement('section');
+    root.id = 'fieldcutDirectorNodeMap';
+    root.className = 'dmap-window';
+    root.setAttribute('aria-label', t('Нодовая карта'));
+    root.innerHTML =
+      '<header class="dmap-head" data-window-drag>' +
+        '<div class="dmap-head-copy"><span class="dmap-mark">FC</span><div><strong data-window-title>' + esc(t('Нодовая карта')) + '</strong><small>FIELD CUT / ' + esc(t('СТРУКТУРА ПРОЕКТА')) + '</small></div></div>' +
+        '<div class="dmap-head-actions"><span class="dmap-head-status">DIRECTOR / 001</span><button class="dmap-icon-btn" data-action="collapse" aria-label="' + esc(t('Свернуть карту')) + '" title="' + esc(t('Свернуть карту')) + '">—</button></div>' +
+      '</header>' +
+      '<div class="dmap-toolbar">' +
+        '<div class="dmap-tools-primary">' +
+          '<button class="dmap-tool" data-action="add-scene">＋ Сцена</button>' +
+          '<button class="dmap-tool" data-action="connect">＋ Связь</button>' +
+          '<button class="dmap-tool" data-action="reorder">Переставить сцены</button>' +
+          '<button class="dmap-tool" data-action="arrange">Авто-компоновка</button>' +
+        '</div>' +
+        '<div class="dmap-tools-secondary">' +
+          '<button class="dmap-tool" data-action="toggle-connections">Связи: Вкл.</button>' +
+          '<button class="dmap-tool" data-action="clear-selection">Снять выделение</button>' +
+          '<button class="dmap-tool" data-action="fit">Вписать</button>' +
+          '<button class="dmap-tool dmap-zoom" data-action="zoom-out" aria-label="' + esc(t('Уменьшить масштаб')) + '" title="' + esc(t('Уменьшить масштаб')) + '">−</button>' +
+          '<span class="dmap-zoom-readout" data-zoom-readout>82%</span>' +
+          '<button class="dmap-tool dmap-zoom" data-action="zoom-in" aria-label="' + esc(t('Увеличить масштаб')) + '" title="' + esc(t('Увеличить масштаб')) + '">＋</button>' +
+          '<button class="dmap-tool" data-action="reset">Сброс</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="dmap-viewport" data-map-viewport tabindex="0" aria-label="' + esc(t('Рабочая область нодовой карты')) + '">' +
+        '<div class="dmap-world" data-map-world>' +
+          '<svg class="dmap-svg" data-map-svg aria-hidden="true"><g class="dmap-primary-edges" data-primary-edges></g><g class="dmap-extra-edges" data-extra-edges></g></svg>' +
+          '<div class="dmap-nodes" data-map-nodes></div>' +
+        '</div>' +
+        '<div class="dmap-empty-overlay" data-map-empty hidden>' + esc(t('Добавь сцену, чтобы увидеть структуру фильма.')) + '</div>' +
+      '</div>' +
+      '<footer class="dmap-foot"><span data-map-status></span><span class="dmap-shortcuts">' + esc(t('ПРОБЕЛ + ПЕРЕТАСКИВАНИЕ / СРЕДНЯЯ КНОПКА · CTRL/CMD + КОЛЕСО')) + '</span></footer>';
+
+    restoreTab = document.createElement('button');
+    restoreTab.type = 'button';
+    restoreTab.className = 'dmap-restore';
+    restoreTab.innerHTML = '<span class="dmap-restore-mark">FC</span><span data-restore-label>' + esc(t('DIRECTOR NODE MAP')) + '</span><span class="dmap-restore-arrow">＋</span>';
+
+    const connectionDialog = document.createElement('dialog');
+    connectionDialog.id = 'fieldcutConnectionDialog';
+    connectionDialog.className = 'dmap-dialog';
+    connectionDialog.innerHTML =
+      '<form method="dialog" data-connection-form>' +
+        '<div class="dmap-dialog-head"><div><small>FIELD CUT / DIRECTOR</small><strong data-dialog-title>' + esc(t('Настройка связи')) + '</strong></div><button type="button" class="dmap-icon-btn" data-dialog-cancel aria-label="' + esc(t('Закрыть')) + '">×</button></div>' +
+        '<div class="dmap-dialog-body">' +
+          '<label class="dmap-field"><span>' + esc(t('Тип связи')) + '</span><select name="type" data-connection-type></select></label>' +
+          '<div class="dmap-dialog-pair" data-connection-pair></div>' +
+          '<label class="dmap-field"><span>' + esc(t('Подпись / заметка')) + '</span><input name="label" type="text" maxlength="120" data-connection-label placeholder="' + esc(t('Необязательное пояснение')) + '"></label>' +
+          '<div class="dmap-field-row"><label class="dmap-field dmap-field-color"><span>' + esc(t('Цвет связи')) + '</span><input name="color" type="color" value="#a69a91" data-connection-color></label>' +
+          '<label class="dmap-check"><input name="directed" type="checkbox" data-connection-directed><span>' + esc(t('Направленная связь')) + '</span></label></div>' +
+        '</div>' +
+        '<div class="dmap-dialog-actions"><button type="button" class="dmap-tool" data-swap-direction hidden>' + esc(t('Поменять направление')) + '</button><button type="button" class="dmap-tool dmap-danger" data-delete-connection hidden>' + esc(t('Удалить связь')) + '</button><button type="button" class="dmap-tool" data-dialog-cancel>' + esc(t('Отмена')) + '</button><button type="submit" class="dmap-tool dmap-primary" data-dialog-save>' + esc(t('Сохранить связь')) + '</button></div>' +
+      '</form>';
+
+    menu = document.createElement('div');
+    menu.className = 'dmap-context-menu';
+    menu.hidden = true;
+    menu.setAttribute('role','menu');
+
+    const colorInput = document.createElement('input');
+    colorInput.type = 'color';
+    colorInput.className = 'dmap-hidden-color';
+    colorInput.setAttribute('aria-label', t('Цвет нода'));
+
+    document.body.append(root, restoreTab, connectionDialog, menu, colorInput);
+    viewport = root.querySelector('[data-map-viewport]');
+    world = root.querySelector('[data-map-world]');
+    nodesLayer = root.querySelector('[data-map-nodes]');
+    svgLayer = root.querySelector('[data-map-svg]');
+    dialog = connectionDialog;
+
+    const timelineTools = document.querySelector('#timelinePanel .timeline-toolbar-right');
+    if (timelineTools && !document.querySelector('[data-open-director-map]')) {
+      launchButton = document.createElement('button');
+      launchButton.type = 'button';
+      launchButton.className = 'btn small';
+      launchButton.dataset.openDirectorMap = '';
+      launchButton.textContent = t('Открыть карту');
+      timelineTools.insertBefore(launchButton, document.querySelector('#clearPlanBtn'));
+    }
+
+    clampWindow();
+    root.hidden = ui.collapsed;
+    restoreTab.hidden = !ui.collapsed;
+    applyView();
+    bindEvents();
+    updateToolbar();
+    render();
+  }
+
+  function bindEvents() {
+    root.addEventListener('click', onToolbarClick);
+    restoreTab.addEventListener('click', () => { setCollapsed(false); bringToFront(); render(); });
+    if (launchButton) launchButton.addEventListener('click', () => { setCollapsed(false); bringToFront(); render(); });
+
+    const head = root.querySelector('[data-window-drag]');
+    head.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || event.target.closest('button')) return;
+      const rect = root.getBoundingClientRect();
+      pointerAction = {
+        type:'window',
+        pointerId:event.pointerId,
+        startX:event.clientX,
+        startY:event.clientY,
+        left:rect.left,
+        top:rect.top,
+        active:false
+      };
+      head.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+    viewport.addEventListener('pointerdown', onViewportPointerDown);
+    viewport.addEventListener('click', onViewportClick);
+    viewport.addEventListener('pointerover', onPointerOver);
+    viewport.addEventListener('pointerout', onPointerOut);
+    viewport.addEventListener('contextmenu', onContextMenu);
+    viewport.addEventListener('wheel', onWheel, {passive:false});
+    nodesLayer.addEventListener('input', onNodeInput);
+    nodesLayer.addEventListener('keydown', onNodeKeyDown);
+    svgLayer.addEventListener('click', onEdgeClick);
+    svgLayer.addEventListener('contextmenu', onEdgeContextMenu);
+
+    menu.addEventListener('click', onMenuClick);
+    dialog.querySelector('[data-connection-form]').addEventListener('submit', onConnectionSubmit);
+    dialog.querySelectorAll('[data-dialog-cancel]').forEach(button => button.addEventListener('click', () => dialog.close()));
+    dialog.querySelector('[data-delete-connection]').addEventListener('click', deleteSelectedConnection);
+    dialog.querySelector('[data-connection-type]').addEventListener('change', event => {
+      const type = getType(event.target.value);
+      dialog.querySelector('[data-connection-directed]').checked = !!type.directed;
+      if (dialog.dataset.colorModified !== 'true') dialog.querySelector('[data-connection-color]').value = type.color;
+    });
+    dialog.querySelector('[data-connection-color]').addEventListener('input', () => { dialog.dataset.colorModified = 'true'; });
+    dialog.querySelector('[data-connection-directed]').addEventListener('change', event => {
+      dialog.querySelector('[data-swap-direction]').hidden = !dialog.dataset.connectionId || !event.target.checked;
+    });
+    dialog.querySelector('[data-swap-direction]').addEventListener('click', () => {
+      const from = dialog.dataset.fromId;
+      dialog.dataset.fromId = dialog.dataset.toId;
+      dialog.dataset.toId = from;
+      renderConnectionPair();
+      api.toast(t('Направление связи изменено.'));
+    });
+    colorInput.addEventListener('input', () => {
+      if (!colorTargetSceneId) return;
+      const next = clone(mapData);
+      const record = next.layout[colorTargetSceneId] || {x:72,y:100,color:null};
+      record.color = colorInput.value;
+      next.layout[colorTargetSceneId] = record;
+      mapData = next;
+      api.setDirectorNodeMap(mapData);
+      renderNodes();
+    });
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('resize', onWindowResize);
+    window.addEventListener('fieldcut:scenes-changed', onScenesChanged);
+    window.addEventListener('fieldcut:scene-title-changed', onSceneTitleChanged);
+    window.addEventListener('fieldcut:language-changed', () => {
+      hideMenu();
+      updateToolbar();
+      renderNodes();
+      updateDialogLanguage();
+    });
+
+    if (window.ResizeObserver) {
+      const observer = new ResizeObserver(() => {
+        if (ui.collapsed) return;
+        const rect = root.getBoundingClientRect();
+        if (!rect.width || !rect.height || window.innerWidth <= 760) return;
+        ui.width = Math.round(rect.width);
+        ui.height = Math.round(rect.height);
+        saveUIState();
+      });
+      observer.observe(root);
+    }
+    document.addEventListener('pointerdown', event => {
+      if (menu && !menu.hidden && !menu.contains(event.target) && !event.target.closest('[data-node-menu]')) hideMenu();
+    });
+  }
+
+  function updateDialogLanguage() {
+    if (!dialog) return;
+    dialog.querySelector('[data-dialog-title]').textContent = t('Настройка связи');
+    dialog.querySelector('[data-connection-label]').placeholder = t('Необязательное пояснение');
+    const labels = dialog.querySelectorAll('.dmap-field > span');
+    if (labels[0]) labels[0].textContent = t('Тип связи');
+    if (labels[1]) labels[1].textContent = t('Подпись / заметка');
+    renderConnectionPair();
+    dialog.querySelector('.dmap-field-color span').textContent = t('Цвет связи');
+    dialog.querySelector('.dmap-check span').textContent = t('Направленная связь');
+    dialog.querySelector('[data-delete-connection]').textContent = t('Удалить связь');
+    dialog.querySelector('[data-swap-direction]').textContent = t('Поменять направление');
+    dialog.querySelectorAll('[data-dialog-cancel]').forEach(button => {
+      if (button.textContent.trim() !== '×') button.textContent = t('Отмена');
+      else button.setAttribute('aria-label',t('Закрыть'));
+    });
+    dialog.querySelector('[data-dialog-save]').textContent = t('Сохранить связь');
+    fillConnectionTypes();
+  }
+
+  function fillConnectionTypes(keepValue) {
+    const select = dialog.querySelector('[data-connection-type]');
+    const value = keepValue || select.value || 'general';
+    select.innerHTML = TYPES.map(type => '<option value="' + esc(type.id) + '">' + esc(t(type.label)) + '</option>').join('');
+    if (!TYPES.some(type => type.id === value)) {
+      select.insertAdjacentHTML('beforeend', '<option value="' + esc(value) + '">' + esc(t('Неизвестный тип') + ': ' + value) + '</option>');
+    }
+    select.value = value;
+  }
+
+  function onToolbarClick(event) {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const action = button.dataset.action;
+    if (action === 'collapse') setCollapsed(true);
+    else if (action === 'add-scene') {
+      const createdId = api.createScene();
+      if (createdId) focusScene(createdId);
+      setStatus(t('Новая сцена добавлена.'));
+    } else if (action === 'connect') {
+      if (connectMode) cancelConnectionMode();
+      else startConnectionMode();
+    } else if (action === 'reorder') {
+      reorderMode = !reorderMode;
+      if (reorderMode) cancelConnectionMode();
+      if (reorderMode) pinnedSceneId = null;
+      updateToolbar();
+      renderNodes();
+    } else if (action === 'arrange') autoArrange();
+    else if (action === 'toggle-connections') {
+      showConnections = !showConnections;
+      updateToolbar();
+      drawEdges();
+    } else if (action === 'clear-selection') clearSelection();
+    else if (action === 'fit') fitToView();
+    else if (action === 'zoom-in') zoomAt(root.querySelector('[data-map-viewport]').clientWidth/2, root.querySelector('[data-map-viewport]').clientHeight/2, 1.18);
+    else if (action === 'zoom-out') zoomAt(root.querySelector('[data-map-viewport]').clientWidth/2, root.querySelector('[data-map-viewport]').clientHeight/2, 1/1.18);
+    else if (action === 'reset') {
+      ui.view = {x:90,y:150,zoom:0.82};
+      applyView();
+      saveUIState();
+    }
+  }
+
+  function onScenesChanged() {
+    if (!root) return;
+    mapData = api.getDirectorNodeMap();
+    if (pinnedSceneId && !getScene(pinnedSceneId)) pinnedSceneId = null;
+    if (hoveredSceneId && !getScene(hoveredSceneId)) hoveredSceneId = null;
+    if (connectSourceId && !getScene(connectSourceId)) cancelConnectionMode();
+    if (selectedConnectionId && !(mapData.connections || []).some(connection => connection.id === selectedConnectionId)) selectedConnectionId = null;
+    render();
+  }
+
+  function render() {
+    if (!root) return;
+    mapData = api.getDirectorNodeMap();
+    renderNodes();
+    drawEdges();
+    applyView();
+    updateToolbar();
+  }
+
+  function renderNodes() {
+    if (!nodesLayer) return;
+    const scenes = getScenes();
+    const empty = root.querySelector('[data-map-empty]');
+    empty.hidden = scenes.length > 0;
+    if (!scenes.length) {
+      nodesLayer.innerHTML = '';
+      drawEdges();
+      return;
+    }
+    const related = getRelatedSceneIds();
+    nodesLayer.innerHTML = scenes.map((scene,index) => {
+      const layout = layoutFor(scene.id);
+      const color = layout.color || '#5a4b45';
+      const classes = ['dmap-node'];
+      if (scene.id === pinnedSceneId) classes.push('is-pinned');
+      if (scene.id === hoveredSceneId) classes.push('is-hovered');
+      if (connectMode && scene.id === connectSourceId) classes.push('is-connect-source');
+      if (connectMode && connectSourceId && scene.id !== connectSourceId) classes.push('is-connect-target');
+      if (reorderMode) classes.push('is-reorder-mode');
+      if (related.active && !related.ids.has(scene.id) && !(connectMode && connectSourceId)) classes.push('is-dimmed');
+      if (related.ids.has(scene.id)) classes.push('is-related');
+      const count = Number(scene.itemsCount) || 0;
+      return '<article class="' + classes.join(' ') + '" data-node-id="' + esc(scene.id) + '" tabindex="0" role="group" aria-label="' + esc(t('СЦЕНА') + ' ' + String(index+1).padStart(2,'0') + ' / ' + (scene.title || '')) + '" style="left:' + layout.x + 'px;top:' + layout.y + 'px;--node-accent:' + color + '">' +
+        '<div class="dmap-node-top"><span class="dmap-node-index">' + esc(t('СЦЕНА')) + ' ' + String(index+1).padStart(2,'0') + '</span><span class="dmap-node-dot"></span><button type="button" class="dmap-node-menu" data-node-menu="' + esc(scene.id) + '" aria-label="' + esc(t('Меню сцены')) + '" title="' + esc(t('Меню сцены')) + '">···</button></div>' +
+        '<input class="dmap-node-title" data-node-title="' + esc(scene.id) + '" value="' + esc(scene.title || '') + '" aria-label="' + esc(t('Название сцены')) + '" maxlength="120">' +
+        '<div class="dmap-node-bottom"><span>' + esc(t('КАДРОВ')) + ' / ' + count + '</span><span class="dmap-node-id">' + esc(scene.id.slice(0,8)) + '</span></div>' +
+      '</article>';
+    }).join('');
+    applyHighlight();
+  }
+
+  function drawEdges() {
+    if (!svgLayer || !world) return;
+    const scenes = getScenes();
+    const positions = scenes.map(scene => ({id:scene.id,center:getNodeCenter(scene.id),layout:layoutFor(scene.id)}));
+    const maxX = positions.reduce((max,item) => Math.max(max,item.layout.x + NODE_W + 500),1600);
+    const maxY = positions.reduce((max,item) => Math.max(max,item.layout.y + NODE_H + 400),900);
+    world.style.width = maxX + 'px';
+    world.style.height = maxY + 'px';
+    svgLayer.setAttribute('width', maxX);
+    svgLayer.setAttribute('height', maxY);
+    svgLayer.setAttribute('viewBox', '0 0 ' + maxX + ' ' + maxY);
+
+    const mainMarkup = [];
+    for (let i=0;i<positions.length-1;i++) {
+      const from = positions[i], to = positions[i+1];
+      const curve = makeCurve(from.layout,to.layout);
+      mainMarkup.push('<path class="dmap-edge dmap-primary-edge" data-edge-role="line" data-primary-from="' + esc(from.id) + '" data-primary-to="' + esc(to.id) + '" d="' + curve.path + '" fill="none" stroke="#76645b" stroke-width="2.1" opacity=".8"></path>');
+      mainMarkup.push('<path class="dmap-edge-arrow dmap-primary-arrow" data-edge-role="arrow" data-primary-from="' + esc(from.id) + '" data-primary-to="' + esc(to.id) + '" d="' + curve.arrow + '" fill="#a28d82"></path>');
+    }
+    root.querySelector('[data-primary-edges]').innerHTML = mainMarkup.join('');
+
+    const activeIds = new Set([hoveredSceneId || pinnedSceneId || connectSourceId, connectMode ? connectSourceId : null].filter(Boolean));
+    const extras = [];
+    if (showConnections) {
+      (mapData.connections || []).forEach(connection => {
+        const from = layoutFor(connection.fromSceneId);
+        const to = layoutFor(connection.toSceneId);
+        if (!from || !to) return;
+        const type = getType(connection.type);
+        const color = connection.color || type.color;
+        const curve = makeCurve(from,to);
+        const related = !activeIds.size || activeIds.has(connection.fromSceneId) || activeIds.has(connection.toSceneId);
+        const selected = connection.id === selectedConnectionId;
+        const opacity = selected ? '1' : (activeIds.size && !related ? '.13' : '.85');
+        extras.push('<path class="dmap-edge dmap-extra-edge-hit" data-connection-id="' + esc(connection.id) + '" data-edge-role="hit" d="' + curve.path + '" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"></path>');
+        extras.push('<path class="dmap-edge dmap-extra-edge' + (selected ? ' is-selected' : '') + '" data-connection-id="' + esc(connection.id) + '" data-edge-role="line" d="' + curve.path + '" fill="none" stroke="' + color + '" stroke-width="' + (selected ? '3.2' : '2.25') + '" stroke-dasharray="' + esc(type.dash) + '" opacity="' + opacity + '" pointer-events="none"></path>');
+        if (connection.directed) extras.push('<path class="dmap-edge-arrow" data-connection-id="' + esc(connection.id) + '" data-edge-role="arrow" d="' + curve.arrow + '" fill="' + color + '" opacity="' + opacity + '" pointer-events="all"></path>');
+        if (connection.label) {
+          const midX = (curve.start.x + curve.end.x) / 2;
+          const midY = (curve.start.y + curve.end.y) / 2 - 9;
+          extras.push('<text class="dmap-edge-label" data-connection-id="' + esc(connection.id) + '" data-edge-role="label" x="' + midX + '" y="' + midY + '" text-anchor="middle" fill="' + color + '" opacity="' + opacity + '">' + esc(connection.label) + '</text>');
+        }
+      });
+    }
+    root.querySelector('[data-extra-edges]').innerHTML = extras.join('');
+  }
+
+  function updateEdgesForScene(sceneId) {
+    if (!svgLayer) return;
+    const scenes = getScenes();
+    const sceneIndex = scenes.findIndex(scene => scene.id === sceneId);
+    if (sceneIndex < 0) return;
+    const movedPosition = layoutFor(sceneId);
+    const nextWidth = Math.max(parseFloat(world.style.width) || 1600,movedPosition.x + NODE_W + 500);
+    const nextHeight = Math.max(parseFloat(world.style.height) || 900,movedPosition.y + NODE_H + 400);
+    if (nextWidth !== parseFloat(world.style.width) || nextHeight !== parseFloat(world.style.height)) {
+      world.style.width = nextWidth + 'px';
+      world.style.height = nextHeight + 'px';
+      svgLayer.setAttribute('width',nextWidth);
+      svgLayer.setAttribute('height',nextHeight);
+      svgLayer.setAttribute('viewBox','0 0 ' + nextWidth + ' ' + nextHeight);
+    }
+    const primaryGroup = root.querySelector('[data-primary-edges]');
+    const pairs = [];
+    if (sceneIndex > 0) pairs.push([scenes[sceneIndex-1],scenes[sceneIndex]]);
+    if (sceneIndex < scenes.length-1) pairs.push([scenes[sceneIndex],scenes[sceneIndex+1]]);
+    pairs.forEach(([fromScene,toScene]) => {
+      const selector = '[data-primary-from="' + CSS.escape(fromScene.id) + '"][data-primary-to="' + CSS.escape(toScene.id) + '"]';
+      const curve = makeCurve(layoutFor(fromScene.id),layoutFor(toScene.id));
+      primaryGroup.querySelectorAll(selector).forEach(element => {
+        element.setAttribute('d',element.dataset.edgeRole === 'arrow' ? curve.arrow : curve.path);
+      });
+    });
+    const extraGroup = root.querySelector('[data-extra-edges]');
+    (mapData.connections || []).forEach(connection => {
+      if (connection.fromSceneId !== sceneId && connection.toSceneId !== sceneId) return;
+      const curve = makeCurve(layoutFor(connection.fromSceneId),layoutFor(connection.toSceneId));
+      const selector = '[data-connection-id="' + CSS.escape(connection.id) + '"]';
+      extraGroup.querySelectorAll(selector).forEach(element => {
+        const role = element.dataset.edgeRole;
+        if (role === 'label') {
+          element.setAttribute('x',(curve.start.x + curve.end.x)/2);
+          element.setAttribute('y',(curve.start.y + curve.end.y)/2 - 9);
+        } else {
+          element.setAttribute('d',role === 'arrow' ? curve.arrow : curve.path);
+        }
+      });
+    });
+  }
+
+  function makeCurve(from,to) {
+    const fromRight = to.x >= from.x;
+    const start = {x:from.x + (fromRight ? NODE_W : 0), y:from.y + NODE_H/2};
+    const end = {x:to.x + (fromRight ? 0 : NODE_W), y:to.y + NODE_H/2};
+    const span = Math.max(55, Math.abs(end.x-start.x)*0.46);
+    const c1x = start.x + (fromRight ? span : -span);
+    const c2x = end.x - (fromRight ? span : -span);
+    const path = 'M ' + start.x + ' ' + start.y + ' C ' + c1x + ' ' + start.y + ', ' + c2x + ' ' + end.y + ', ' + end.x + ' ' + end.y;
+    const tangentX = end.x - c2x;
+    const tangentY = 0;
+    const tangentLength = Math.hypot(tangentX,tangentY) || 1;
+    const ux = tangentX / tangentLength;
+    const uy = tangentY / tangentLength;
+    const px = -uy, py = ux;
+    const baseX = end.x - ux*10, baseY = end.y - uy*10;
+    const arrow = 'M ' + end.x + ' ' + end.y + ' L ' + (baseX+px*5) + ' ' + (baseY+py*5) + ' L ' + (baseX-px*5) + ' ' + (baseY-py*5) + ' Z';
+    return {path,arrow,start,end};
+  }
+
+  function getRelatedSceneIds() {
+    const activeIds = new Set([hoveredSceneId || pinnedSceneId || connectSourceId, connectMode ? connectSourceId : null].filter(Boolean));
+    const ids = new Set(activeIds);
+    if (!activeIds.size) return {active:false,ids};
+    (mapData.connections || []).forEach(connection => {
+      if (activeIds.has(connection.fromSceneId)) ids.add(connection.toSceneId);
+      if (activeIds.has(connection.toSceneId)) ids.add(connection.fromSceneId);
+    });
+    return {active:true,ids};
+  }
+
+  function applyHighlight() {
+    if (!nodesLayer) return;
+    const related = getRelatedSceneIds();
+    nodesLayer.querySelectorAll('[data-node-id]').forEach(node => {
+      const id = node.dataset.nodeId;
+      node.classList.toggle('is-active', id === (hoveredSceneId || pinnedSceneId || connectSourceId));
+      node.classList.toggle('is-related', related.ids.has(id));
+      node.classList.toggle('is-connect-target', !!(connectMode && connectSourceId && id !== connectSourceId && id !== hoveredSceneId));
+      node.classList.toggle('is-dimmed', related.active && !related.ids.has(id) && !(connectMode && connectSourceId));
+    });
+    drawEdges();
+  }
+
+  function onPointerOver(event) {
+    const node = event.target.closest('[data-node-id]');
+    if (!node || node.contains(event.relatedTarget)) return;
+    hoveredSceneId = node.dataset.nodeId;
+    applyHighlight();
+  }
+
+  function onPointerOut(event) {
+    const node = event.target.closest('[data-node-id]');
+    if (!node || node.contains(event.relatedTarget)) return;
+    hoveredSceneId = null;
+    applyHighlight();
+  }
+
+  function onViewportClick(event) {
+    if (Date.now() < ignoreClickUntil) return;
+    const menuButton = event.target.closest('[data-node-menu]');
+    if (menuButton) {
+      const rect = menuButton.getBoundingClientRect();
+      showMenu(rect.right,rect.bottom,{sceneId:menuButton.dataset.nodeMenu});
+      event.preventDefault();
+      return;
+    }
+    const node = event.target.closest('[data-node-id]');
+    if (node) {
+      const id = node.dataset.nodeId;
+      if (event.target.closest('input,button')) return;
+      if (connectMode) {
+        chooseConnectionNode(id);
+        return;
+      }
+      if (reorderMode) return;
+      pinnedSceneId = pinnedSceneId === id ? null : id;
+      selectedConnectionId = null;
+      applyHighlight();
+      return;
+    }
+    if (!event.target.closest('[data-connection-id]')) clearSelection();
+  }
+
+  function onNodeKeyDown(event) {
+    const node = event.target.closest('[data-node-id]');
+    if (!node || event.target.closest('input,button,textarea,select') || event.key !== 'Enter') return;
+    event.preventDefault();
+    const id = node.dataset.nodeId;
+    if (connectMode) {
+      chooseConnectionNode(id);
+      return;
+    }
+    if (reorderMode) return;
+    pinnedSceneId = pinnedSceneId === id ? null : id;
+    selectedConnectionId = null;
+    applyHighlight();
+  }
+
+  function onNodeInput(event) {
+    const input = event.target.closest('[data-node-title]');
+    if (!input) return;
+    api.renameScene(input.dataset.nodeTitle, input.value);
+  }
+
+  function onViewportPointerDown(event) {
+    if (event.button === 1 || (event.button === 0 && spaceDown)) {
+      pointerAction = {
+        type:'pan',
+        pointerId:event.pointerId,
+        startX:event.clientX,
+        startY:event.clientY,
+        x:ui.view.x,
+        y:ui.view.y,
+        active:false
+      };
+      viewport.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+    const node = event.target.closest('[data-node-id]');
+    if (node) {
+      if (event.button !== 0 || event.target.closest('button,input,textarea,select')) return;
+      if (connectMode) return;
+      if (!reorderMode && !spaceDown) {
+        const id = node.dataset.nodeId;
+        const position = layoutFor(id);
+        pointerAction = {
+          type:'node',
+          pointerId:event.pointerId,
+          id,
+          element:node,
+          startX:event.clientX,
+          startY:event.clientY,
+          x:position.x,
+          y:position.y,
+          active:false
+        };
+        node.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      } else if (reorderMode) {
+        pointerAction = {
+          type:'reorder',
+          pointerId:event.pointerId,
+          id:node.dataset.nodeId,
+          element:node,
+          startX:event.clientX,
+          startY:event.clientY,
+          active:false,
+          targetId:null,
+          after:false
+        };
+        node.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }
+      return;
+    }
+  }
+
+  function onPointerMove(event) {
+    if (!pointerAction || event.pointerId !== pointerAction.pointerId) return;
+    const dx = event.clientX - pointerAction.startX;
+    const dy = event.clientY - pointerAction.startY;
+    if (!pointerAction.active && Math.hypot(dx,dy) > 4) pointerAction.active = true;
+    if (pointerAction.type === 'window') {
+      ui.left = pointerAction.left + dx;
+      ui.top = pointerAction.top + dy;
+      const width = root.getBoundingClientRect().width;
+      const height = root.getBoundingClientRect().height;
+      ui.left = Math.min(window.innerWidth-width-8, Math.max(8, ui.left));
+      ui.top = Math.min(window.innerHeight-height-8, Math.max(8, ui.top));
+      root.style.left = ui.left + 'px';
+      root.style.top = ui.top + 'px';
+      return;
+    }
+    if (!pointerAction.active) return;
+    if (pointerAction.type === 'pan') {
+      ui.view.x = pointerAction.x + dx;
+      ui.view.y = pointerAction.y + dy;
+      applyView();
+    } else if (pointerAction.type === 'node') {
+      const x = Math.max(0, pointerAction.x + dx / ui.view.zoom);
+      const y = Math.max(0, pointerAction.y + dy / ui.view.zoom);
+      pointerAction.element.style.left = x + 'px';
+      pointerAction.element.style.top = y + 'px';
+      const temp = clone(mapData);
+      temp.layout[pointerAction.id] = {...(temp.layout[pointerAction.id] || {}),x,y};
+      const previous = mapData;
+      mapData = temp;
+      updateEdgesForScene(pointerAction.id);
+      mapData = previous;
+      pointerAction.next = {x,y};
+    } else if (pointerAction.type === 'reorder') {
+      const under = document.elementFromPoint(event.clientX,event.clientY);
+      const target = under && under.closest('[data-node-id]');
+      nodesLayer.querySelectorAll('.is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
+      if (target && target.dataset.nodeId !== pointerAction.id) {
+        target.classList.add('is-drop-target');
+        pointerAction.targetId = target.dataset.nodeId;
+        const rect = target.getBoundingClientRect();
+        pointerAction.after = event.clientX > rect.left + rect.width/2;
+      } else pointerAction.targetId = null;
+    }
+  }
+
+  function onPointerUp(event) {
+    if (!pointerAction || event.pointerId !== pointerAction.pointerId) return;
+    const action = pointerAction;
+    pointerAction = null;
+    if (action.active) ignoreClickUntil = Date.now() + 260;
+    if (action.type === 'node' && action.active && action.next) {
+      const next = clone(mapData);
+      next.layout[action.id] = {...(next.layout[action.id] || {}),x:action.next.x,y:action.next.y};
+      mapData = next;
+      api.setDirectorNodeMap(mapData);
+      saveUIState();
+    } else if (action.type === 'pan' && action.active) {
+      saveUIState();
+    } else if (action.type === 'reorder') {
+      nodesLayer.querySelectorAll('.is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
+      if (action.active && action.targetId) {
+        api.reorderScene(action.id, action.targetId, action.after);
+        setStatus(t('Порядок сцен обновлён.'));
+      }
+    } else if (action.type === 'window') {
+      saveUIState();
+    }
+  }
+
+  function onWheel(event) {
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      zoomAt(event.clientX - rect.left,event.clientY - rect.top,event.deltaY < 0 ? 1.12 : 1/1.12);
+      return;
+    }
+    const deltaX = event.shiftKey ? event.deltaY : event.deltaX;
+    const deltaY = event.shiftKey ? 0 : event.deltaY;
+    if (!deltaX && !deltaY) return;
+    event.preventDefault();
+    ui.view.x -= deltaX;
+    ui.view.y -= deltaY;
+    applyView();
+    saveUIState();
+  }
+
+  function zoomAt(x,y,factor) {
+    const oldZoom = ui.view.zoom || 1;
+    const nextZoom = Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,oldZoom*factor));
+    const worldX = (x-ui.view.x)/oldZoom;
+    const worldY = (y-ui.view.y)/oldZoom;
+    ui.view.zoom = nextZoom;
+    ui.view.x = x-worldX*nextZoom;
+    ui.view.y = y-worldY*nextZoom;
+    applyView();
+    saveUIState();
+  }
+
+  function focusScene(sceneId) {
+    const point = layoutFor(sceneId);
+    const zoom = ui.view.zoom || 1;
+    ui.view.x = viewport.clientWidth/2 - (point.x + NODE_W/2)*zoom;
+    ui.view.y = viewport.clientHeight/2 - (point.y + NODE_H/2)*zoom;
+    applyView();
+    saveUIState();
+  }
+
+  function fitToView() {
+    const scenes = getScenes();
+    if (!scenes.length) return;
+    const points = scenes.map(scene => layoutFor(scene.id));
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const point of points) {
+      minX = Math.min(minX,point.x);
+      minY = Math.min(minY,point.y);
+      maxX = Math.max(maxX,point.x + NODE_W);
+      maxY = Math.max(maxY,point.y + NODE_H);
+    }
+    const width = Math.max(1,viewport.clientWidth-70);
+    const height = Math.max(1,viewport.clientHeight-70);
+    const zoom = Math.min(1.35,width/(maxX-minX),height/(maxY-minY));
+    ui.view.zoom = Math.max(MIN_ZOOM,zoom);
+    ui.view.x = (viewport.clientWidth-(maxX-minX)*ui.view.zoom)/2 - minX*ui.view.zoom;
+    ui.view.y = (viewport.clientHeight-(maxY-minY)*ui.view.zoom)/2 - minY*ui.view.zoom;
+    applyView();
+    saveUIState();
+  }
+
+  function autoArrange() {
+    const scenes = getScenes();
+    if (!scenes.length) return;
+    const next = clone(mapData);
+    scenes.forEach((scene,index) => {
+      const previous = next.layout[scene.id] || {};
+      next.layout[scene.id] = {...previous,x:72 + index*GRID_X,y:100};
+    });
+    mapData = next;
+    api.setDirectorNodeMap(mapData);
+    render();
+    fitToView();
+    setStatus(t('Ноды расположены в основном порядке.'));
+  }
+
+  function startConnectionMode() {
+    reorderMode = false;
+    pinnedSceneId = null;
+    hoveredSceneId = null;
+    connectMode = true;
+    connectSourceId = null;
+    selectedConnectionId = null;
+    updateToolbar();
+    renderNodes();
+    setStatus(t('Выбери исходную сцену, затем целевую.'));
+  }
+
+  function cancelConnectionMode() {
+    connectMode = false;
+    connectSourceId = null;
+    updateToolbar();
+    applyHighlight();
+  }
+
+  function chooseConnectionNode(id) {
+    if (!connectSourceId) {
+      connectSourceId = id;
+      renderNodes();
+      updateStatus();
+      return;
+    }
+    if (connectSourceId === id) {
+      api.toast(t('Нельзя соединить сцену с самой собой.'));
+      return;
+    }
+    const from = connectSourceId;
+    cancelConnectionMode();
+    openConnectionDialog(null,from,id);
+  }
+
+  function renderConnectionPair() {
+    if (!dialog) return;
+    const from = getScene(dialog.dataset.fromId);
+    const to = getScene(dialog.dataset.toId);
+    const pair = dialog.querySelector('[data-connection-pair]');
+    if (pair) pair.textContent = (from ? from.title : '—') + '  →  ' + (to ? to.title : '—');
+  }
+
+  function openConnectionDialog(connectionId,fromId,toId) {
+    const existing = (mapData.connections || []).find(connection => connection.id === connectionId);
+    dialog.dataset.connectionId = existing ? existing.id : '';
+    dialog.dataset.fromId = existing ? existing.fromSceneId : fromId;
+    dialog.dataset.toId = existing ? existing.toSceneId : toId;
+    renderConnectionPair();
+    fillConnectionTypes(existing ? existing.type : 'general');
+    dialog.querySelector('[data-connection-label]').value = existing ? (existing.label || '') : '';
+    dialog.querySelector('[data-connection-directed]').checked = existing
+      ? !!existing.directed : !!getType('general').directed;
+    const type = getType(existing ? existing.type : 'general');
+    dialog.dataset.colorModified = existing && existing.color ? 'true' : 'false';
+    dialog.querySelector('[data-connection-color]').value = existing && existing.color ? existing.color : type.color;
+    dialog.querySelector('[data-delete-connection]').hidden = !existing;
+    dialog.querySelector('[data-swap-direction]').hidden = !(existing && existing.directed);
+    dialog.querySelector('[data-dialog-title]').textContent = existing ? t('Редактировать связь') : t('Настройка связи');
+    dialog.showModal();
+  }
+
+  function onConnectionSubmit(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const connectionId = dialog.dataset.connectionId;
+    const fromId = dialog.dataset.fromId;
+    const toId = dialog.dataset.toId;
+    if (!fromId || !toId || !getScene(fromId) || !getScene(toId)) {
+      dialog.close();
+      return;
+    }
+    const type = form.querySelector('[data-connection-type]').value;
+    const nextConnection = {
+      id:connectionId || makeId(),
+      fromSceneId:fromId,
+      toSceneId:toId,
+      type,
+      directed:form.querySelector('[data-connection-directed]').checked,
+      label:form.querySelector('[data-connection-label]').value.trim().slice(0,120),
+      color:form.querySelector('[data-connection-color]').value
+    };
+    const next = clone(mapData);
+    const duplicate = next.connections.find(item => {
+      if (item.id === connectionId || item.type !== nextConnection.type || item.directed !== nextConnection.directed || (item.label || '') !== nextConnection.label) return false;
+      const existingColor = item.color || getType(item.type).color;
+      if (existingColor !== nextConnection.color) return false;
+      if (nextConnection.directed) return item.fromSceneId === fromId && item.toSceneId === toId;
+      return (item.fromSceneId === fromId && item.toSceneId === toId) || (item.fromSceneId === toId && item.toSceneId === fromId);
+    });
+    if (duplicate) {
+      api.toast(t('Такая связь уже существует.'));
+      return;
+    }
+    const index = next.connections.findIndex(item => item.id === connectionId);
+    if (index >= 0) next.connections[index] = nextConnection;
+    else next.connections.push(nextConnection);
+    mapData = next;
+    api.setDirectorNodeMap(mapData);
+    selectedConnectionId = nextConnection.id;
+    dialog.close();
+    render();
+    api.toast(t('Связь сохранена.'));
+  }
+
+  function deleteSelectedConnection() {
+    const id = dialog.dataset.connectionId;
+    if (!id) return;
+    const next = clone(mapData);
+    next.connections = next.connections.filter(connection => connection.id !== id);
+    mapData = next;
+    selectedConnectionId = null;
+    api.setDirectorNodeMap(mapData);
+    dialog.close();
+    render();
+    api.toast(t('Связь удалена.'));
+  }
+
+  function onEdgeClick(event) {
+    const edge = event.target.closest('[data-connection-id]');
+    if (!edge) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const id = edge.dataset.connectionId;
+    selectedConnectionId = id;
+    const connection = mapData.connections.find(item => item.id === id);
+    drawEdges();
+    if (connection) openConnectionDialog(id);
+  }
+
+  function onEdgeContextMenu(event) {
+    const edge = event.target.closest('[data-connection-id]');
+    if (!edge) return;
+    event.preventDefault();
+    event.stopPropagation();
+    selectedConnectionId = edge.dataset.connectionId;
+    drawEdges();
+    showMenu(event.clientX,event.clientY,{connectionId:selectedConnectionId});
+  }
+
+  function onContextMenu(event) {
+    const node = event.target.closest('[data-node-id]');
+    if (!node) return;
+    event.preventDefault();
+    showMenu(event.clientX,event.clientY,{sceneId:node.dataset.nodeId});
+  }
+
+  function showMenu(x,y,target) {
+    menu.dataset.sceneId = target.sceneId || '';
+    menu.dataset.connectionId = target.connectionId || '';
+    const sceneIndex = target.sceneId ? getScenes().findIndex(scene => scene.id === target.sceneId) : -1;
+    const sceneCount = getScenes().length;
+    const items = target.sceneId
+      ? [
+          ['edit',t('Редактировать сцену')],
+          ['color',t('Изменить цвет нода')],
+          ['connect',t('Добавить связь')],
+          ['earlier',t('Переместить раньше'),sceneIndex <= 0],
+          ['later',t('Переместить позже'),sceneIndex < 0 || sceneIndex >= sceneCount-1],
+          ['delete-scene',t('Удалить сцену')]
+        ]
+      : [
+          ['edit-connection',t('Редактировать связь')],
+          ['change-type',t('Изменить тип связи')],
+          ['change-color',t('Изменить цвет связи')],
+          ['change-direction',t('Изменить направление связи')],
+          ['delete-connection',t('Удалить связь')]
+        ];
+    menu.innerHTML = items.map(item => '<button type="button" role="menuitem" data-menu-action="' + item[0] + '"' + (item[2] ? ' disabled aria-disabled="true"' : '') + '>' + esc(item[1]) + '</button>').join('');
+    menu.hidden = false;
+    const left = Math.min(window.innerWidth-220,Math.max(8,x));
+    const top = Math.min(window.innerHeight-menu.offsetHeight-8,Math.max(8,y));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+  }
+
+  function hideMenu() {
+    if (menu) menu.hidden = true;
+  }
+
+  function onMenuClick(event) {
+    const button = event.target.closest('[data-menu-action]');
+    if (!button) return;
+    const action = button.dataset.menuAction;
+    const sceneId = menu.dataset.sceneId;
+    const connectionId = menu.dataset.connectionId;
+    hideMenu();
+    if (action === 'edit') {
+      const input = nodesLayer.querySelector('[data-node-title="' + CSS.escape(sceneId) + '"]');
+      if (input) { input.focus(); input.select(); }
+    } else if (action === 'color') {
+      colorTargetSceneId = sceneId;
+      const current = layoutFor(sceneId).color || '#5a4b45';
+      const color = document.querySelector('.dmap-hidden-color');
+      color.value = current;
+      color.click();
+    } else if (action === 'connect') {
+      reorderMode = false;
+      pinnedSceneId = null;
+      hoveredSceneId = null;
+      selectedConnectionId = null;
+      connectMode = true;
+      connectSourceId = sceneId;
+      updateToolbar();
+      renderNodes();
+      updateStatus();
+    } else if (action === 'earlier') api.moveScene(sceneId,-1);
+    else if (action === 'later') api.moveScene(sceneId,1);
+    else if (action === 'delete-scene') {
+      api.deleteScene(sceneId);
+    } else if (action === 'edit-connection') openConnectionDialog(connectionId);
+    else if (action === 'change-type') { openConnectionDialog(connectionId); dialog.querySelector('[data-connection-type]').focus(); }
+    else if (action === 'change-color') { openConnectionDialog(connectionId); dialog.querySelector('[data-connection-color]').focus(); }
+    else if (action === 'change-direction') { openConnectionDialog(connectionId); dialog.querySelector('[data-connection-directed]').focus(); }
+    else if (action === 'delete-connection') {
+      const next = clone(mapData);
+      next.connections = next.connections.filter(item => item.id !== connectionId);
+      mapData = next;
+      selectedConnectionId = null;
+      api.setDirectorNodeMap(mapData);
+      render();
+      api.toast(t('Связь удалена.'));
+    }
+  }
+
+  function clearSelection() {
+    pinnedSceneId = null;
+    hoveredSceneId = null;
+    selectedConnectionId = null;
+    cancelConnectionMode();
+    applyHighlight();
+    drawEdges();
+  }
+
+  function onKeyDown(event) {
+    if (event.code === 'Space' && !event.repeat && viewport && !root.hidden && viewport.contains(event.target) && !event.target.closest('button,input,textarea,select')) {
+      spaceDown = true;
+      if (viewport) viewport.classList.add('is-pan-ready');
+      event.preventDefault();
+    }
+    if (event.key === 'Escape') {
+      hideMenu();
+      if (connectMode) {
+        cancelConnectionMode();
+      } else if (selectedConnectionId || pinnedSceneId) {
+        clearSelection();
+      }
+    }
+    if (isTypingTarget(event.target) || !root || root.hidden) return;
+    if (event.key === '+' || event.key === '=') zoomAt(viewport.clientWidth/2,viewport.clientHeight/2,1.12);
+    if (event.key === '-') zoomAt(viewport.clientWidth/2,viewport.clientHeight/2,1/1.12);
+    if (event.key === '0') fitToView();
+  }
+
+  function onKeyUp(event) {
+    if (event.code === 'Space') {
+      spaceDown = false;
+      if (viewport) viewport.classList.remove('is-pan-ready');
+    }
+  }
+
+  function isTypingTarget(target) {
+    return !!(target && target.closest && target.closest('input,textarea,select,[contenteditable="true"]'));
+  }
+
+  function onWindowResize() {
+    if (window.innerWidth <= 760) return;
+    clampWindow();
+    applyView();
+    saveUIState();
+  }
+
+  function onSceneTitleChanged(event) {
+    const detail = event.detail || {};
+    const input = nodesLayer && nodesLayer.querySelector('[data-node-title="' + CSS.escape(detail.id || '') + '"]');
+    if (input && input !== document.activeElement) input.value = detail.title || '';
+    const node = input && input.closest('[data-node-id]');
+    if (node) {
+      const index = getScenes().findIndex(scene => scene.id === detail.id);
+      node.setAttribute('aria-label',t('СЦЕНА') + ' ' + String(index+1).padStart(2,'0') + ' / ' + (detail.title || ''));
+    }
+  }
+
+  function init() {
+    if (root || window.innerWidth <= 760) return;
+    buildUI();
+    if (!hasSavedUIState && getScenes().length > 1) fitToView();
+  }
+
+  function start() {
+    if (typeof api.ready === 'object' && api.ready && typeof api.ready.then === 'function') {
+      api.ready.then(() => {
+        init();
+        if (!root) window.addEventListener('resize', () => { if (!root && window.innerWidth > 760) init(); });
+      }).catch(error => console.error('FIELD CUT Director Node Map initialization failed',error));
+    } else init();
+  }
+
+  start();
+})();
