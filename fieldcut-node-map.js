@@ -146,7 +146,9 @@
   }
 
   function getNodeCenter(id) {
-    const point = layoutFor(id);
+    const point = pointerAction && pointerAction.type === 'reorder' && pointerAction.id === id
+      ? {x:pointerAction.dragX,y:pointerAction.dragY}
+      : layoutFor(id);
     return {x:point.x + NODE_W / 2, y:point.y + NODE_H / 2};
   }
 
@@ -534,6 +536,8 @@
     const related = getRelatedSceneIds();
     nodesLayer.innerHTML = scenes.map((scene,index) => {
       const layout = layoutFor(scene.id);
+      const isDraggedNode = pointerAction && pointerAction.type === 'reorder' && pointerAction.active && pointerAction.id === scene.id;
+      const displayPosition = isDraggedNode ? {x:pointerAction.dragX,y:pointerAction.dragY} : layout;
       const color = layout.color || '#5a4b45';
       const classes = ['dmap-node'];
       if (scene.id === pinnedSceneId) classes.push('is-pinned');
@@ -549,7 +553,7 @@
       const nextDisabled = index === scenes.length-1 ? ' disabled aria-disabled="true"' : '';
       const moveLeftLabel = t('Сдвинуть сцену влево');
       const moveRightLabel = t('Сдвинуть сцену вправо');
-      return '<article class="' + classes.join(' ') + '" data-node-id="' + esc(scene.id) + '" tabindex="0" role="group" aria-label="' + esc(t('СЦЕНА') + ' ' + String(index+1).padStart(2,'0') + ' / ' + (scene.title || '')) + '" style="left:' + layout.x + 'px;top:' + layout.y + 'px;--node-accent:' + color + '">' +
+      return '<article class="' + classes.join(' ') + '" data-node-id="' + esc(scene.id) + '" tabindex="0" role="group" aria-label="' + esc(t('СЦЕНА') + ' ' + String(index+1).padStart(2,'0') + ' / ' + (scene.title || '')) + '" style="left:' + displayPosition.x + 'px;top:' + displayPosition.y + 'px;--node-accent:' + color + '">' +
         '<div class="dmap-node-top"><span class="dmap-node-index">' + esc(t('СЦЕНА')) + ' ' + String(index+1).padStart(2,'0') + '</span><div class="dmap-node-order">' +
           '<button type="button" class="dmap-node-order-btn" data-node-order="-1" data-order-scene="' + esc(scene.id) + '" aria-label="' + esc(moveLeftLabel) + '" title="' + esc(moveLeftLabel) + '"' + previousDisabled + '>←</button>' +
           '<button type="button" class="dmap-node-order-btn" data-node-order="1" data-order-scene="' + esc(scene.id) + '" aria-label="' + esc(moveRightLabel) + '" title="' + esc(moveRightLabel) + '"' + nextDisabled + '>→</button>' +
@@ -852,12 +856,18 @@
         node.setPointerCapture(event.pointerId);
         event.preventDefault();
       } else if (reorderMode) {
+        const nodeRect = node.getBoundingClientRect();
+        const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
         pointerAction = {
           type:'reorder',
           pointerId:event.pointerId,
           id:node.dataset.nodeId,
           startX:event.clientX,
           startY:event.clientY,
+          grabOffsetX:(event.clientX-nodeRect.left)/zoom,
+          grabOffsetY:(event.clientY-nodeRect.top)/zoom,
+          dragX:layoutFor(node.dataset.nodeId).x,
+          dragY:layoutFor(node.dataset.nodeId).y,
           startOrder:getScenes().map(scene => scene.id),
           active:false,
           changed:false
@@ -903,6 +913,18 @@
       mapData = previous;
       pointerAction.next = {x,y};
     } else if (pointerAction.type === 'reorder') {
+      const rect = viewport.getBoundingClientRect();
+      const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
+      const worldX = (event.clientX-rect.left-ui.view.x)/zoom;
+      const worldY = (event.clientY-rect.top-ui.view.y)/zoom;
+      pointerAction.dragX = Math.max(0,worldX-pointerAction.grabOffsetX);
+      pointerAction.dragY = Math.max(0,worldY-pointerAction.grabOffsetY);
+      const draggedNode = Array.from(nodesLayer.querySelectorAll('[data-node-id]'))
+        .find(node => node.dataset.nodeId === pointerAction.id);
+      if (draggedNode) {
+        draggedNode.style.left = pointerAction.dragX + 'px';
+        draggedNode.style.top = pointerAction.dragY + 'px';
+      }
       reorderAtPointer(event);
     }
   }
@@ -962,9 +984,9 @@
     } else if (action.type === 'pan' && action.active) {
       saveUIState();
     } else if (action.type === 'reorder') {
-      const movedNode = Array.from(nodesLayer.querySelectorAll('[data-node-id]'))
-        .find(node => node.dataset.nodeId === action.id);
-      if (movedNode) movedNode.classList.remove('is-reorder-dragging');
+      // The source node follows the pointer while dragging; on release it
+      // settles into its committed order slot.
+      render();
       if (action.changed) setStatus(t('Порядок сцен обновлён.'));
     } else if (action.type === 'window') {
       saveUIState();
