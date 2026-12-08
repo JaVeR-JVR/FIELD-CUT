@@ -361,6 +361,7 @@
     viewport.addEventListener('contextmenu', onContextMenu);
     viewport.addEventListener('wheel', onWheel, {passive:false});
     nodesLayer.addEventListener('input', onNodeInput);
+    nodesLayer.addEventListener('keydown', onNodeKeyDown);
     svgLayer.addEventListener('click', onEdgeClick);
     svgLayer.addEventListener('contextmenu', onEdgeContextMenu);
 
@@ -531,7 +532,7 @@
       if (related.active && !related.ids.has(scene.id)) classes.push('is-dimmed');
       if (related.ids.has(scene.id)) classes.push('is-related');
       const count = Number(scene.itemsCount) || 0;
-      return '<article class="' + classes.join(' ') + '" data-node-id="' + esc(scene.id) + '" style="left:' + layout.x + 'px;top:' + layout.y + 'px;--node-accent:' + color + '">' +
+      return '<article class="' + classes.join(' ') + '" data-node-id="' + esc(scene.id) + '" tabindex="0" role="group" aria-label="' + esc(t('СЦЕНА') + ' ' + String(index+1).padStart(2,'0') + ' / ' + (scene.title || '')) + '" style="left:' + layout.x + 'px;top:' + layout.y + 'px;--node-accent:' + color + '">' +
         '<div class="dmap-node-top"><span class="dmap-node-index">' + esc(t('СЦЕНА')) + ' ' + String(index+1).padStart(2,'0') + '</span><span class="dmap-node-dot"></span><button type="button" class="dmap-node-menu" data-node-menu="' + esc(scene.id) + '" aria-label="' + esc(t('Меню сцены')) + '" title="' + esc(t('Меню сцены')) + '">···</button></div>' +
         '<input class="dmap-node-title" data-node-title="' + esc(scene.id) + '" value="' + esc(scene.title || '') + '" aria-label="' + esc(t('Название сцены')) + '" maxlength="120">' +
         '<div class="dmap-node-bottom"><span>' + esc(t('КАДРОВ')) + ' / ' + count + '</span><span class="dmap-node-id">' + esc(scene.id.slice(0,8)) + '</span></div>' +
@@ -711,6 +712,21 @@
       return;
     }
     if (!event.target.closest('[data-connection-id]')) clearSelection();
+  }
+
+  function onNodeKeyDown(event) {
+    const node = event.target.closest('[data-node-id]');
+    if (!node || event.target.closest('input,button,textarea,select') || event.key !== 'Enter') return;
+    event.preventDefault();
+    const id = node.dataset.nodeId;
+    if (connectMode) {
+      chooseConnectionNode(id);
+      return;
+    }
+    if (reorderMode) return;
+    pinnedSceneId = pinnedSceneId === id ? null : id;
+    selectedConnectionId = null;
+    applyHighlight();
   }
 
   function onNodeInput(event) {
