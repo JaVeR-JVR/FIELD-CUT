@@ -343,6 +343,9 @@
       directorNodeMap=normalizeDirectorNodeMap({...directorNodeMap,layout:nextLayout},scenes);
       renderScenes();
       updateTargetScenes();
+      // Notify the floating director map immediately. The event is synchronous,
+      // so its node order and links redraw before this action returns.
+      window.dispatchEvent(new CustomEvent('fieldcut:scenes-changed'));
       scheduleSave();
       return true;
     }
