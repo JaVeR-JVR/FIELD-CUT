@@ -33,6 +33,7 @@
   let dialog = null;
   let launchButton = null;
   let mapData = {schemaVersion:1, layout:{}, connections:[]};
+  let hasSavedUIState = false;
   let ui = readUIState();
   let pinnedSceneId = null;
   let hoveredSceneId = null;
@@ -78,6 +79,7 @@
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
       if (!saved || typeof saved !== 'object') return fallback;
+      hasSavedUIState = true;
       return {
         collapsed:!!saved.collapsed,
         left:Number.isFinite(saved.left) ? saved.left : fallback.left,
@@ -99,7 +101,7 @@
     if (saveUiFrame) cancelAnimationFrame(saveUiFrame);
     saveUiFrame = requestAnimationFrame(() => {
       saveUiFrame = 0;
-      if (root) {
+      if (root && !ui.collapsed) {
         const rect = root.getBoundingClientRect();
         ui.width = Math.round(rect.width);
         ui.height = Math.round(rect.height);
@@ -214,6 +216,7 @@
   function setCollapsed(value) {
     ui.collapsed = !!value;
     if (root) root.hidden = ui.collapsed;
+    if (!ui.collapsed) clampWindow();
     if (restoreTab) restoreTab.hidden = !ui.collapsed;
     saveUIState();
   }
@@ -276,7 +279,7 @@
           '<div class="dmap-field-row"><label class="dmap-field dmap-field-color"><span>' + esc(t('Цвет связи')) + '</span><input name="color" type="color" value="#a69a91" data-connection-color></label>' +
           '<label class="dmap-check"><input name="directed" type="checkbox" data-connection-directed><span>' + esc(t('Направленная связь')) + '</span></label></div>' +
         '</div>' +
-        '<div class="dmap-dialog-actions"><button type="button" class="dmap-tool dmap-danger" data-delete-connection hidden>' + esc(t('Удалить связь')) + '</button><button type="button" class="dmap-tool" data-dialog-cancel>' + esc(t('Отмена')) + '</button><button type="submit" class="dmap-tool dmap-primary" data-dialog-save>' + esc(t('Сохранить связь')) + '</button></div>' +
+        '<div class="dmap-dialog-actions"><button type="button" class="dmap-tool" data-swap-direction hidden>' + esc(t('Поменять направление')) + '</button><button type="button" class="dmap-tool dmap-danger" data-delete-connection hidden>' + esc(t('Удалить связь')) + '</button><button type="button" class="dmap-tool" data-dialog-cancel>' + esc(t('Отмена')) + '</button><button type="submit" class="dmap-tool dmap-primary" data-dialog-save>' + esc(t('Сохранить связь')) + '</button></div>' +
       '</form>';
 
     menu = document.createElement('div');
@@ -336,10 +339,6 @@
       head.setPointerCapture(event.pointerId);
       event.preventDefault();
     });
-    head.addEventListener('pointermove', onPointerMove);
-    head.addEventListener('pointerup', onPointerUp);
-    head.addEventListener('pointercancel', onPointerUp);
-
     viewport.addEventListener('pointerdown', onViewportPointerDown);
     viewport.addEventListener('click', onViewportClick);
     viewport.addEventListener('pointerover', onPointerOver);
@@ -354,6 +353,12 @@
     dialog.querySelector('[data-connection-form]').addEventListener('submit', onConnectionSubmit);
     dialog.querySelectorAll('[data-dialog-cancel]').forEach(button => button.addEventListener('click', () => dialog.close()));
     dialog.querySelector('[data-delete-connection]').addEventListener('click', deleteSelectedConnection);
+    dialog.querySelector('[data-swap-direction]').addEventListener('click', () => {
+      const from = dialog.dataset.fromId;
+      dialog.dataset.fromId = dialog.dataset.toId;
+      dialog.dataset.toId = from;
+      api.toast(t('Направление связи изменено.'));
+    });
     colorInput.addEventListener('input', () => {
       if (!colorTargetSceneId) return;
       const next = clone(mapData);
@@ -389,6 +394,9 @@
       });
       observer.observe(root);
     }
+    document.addEventListener('pointerdown', event => {
+      if (menu && !menu.hidden && !menu.contains(event.target) && !event.target.closest('[data-node-menu]')) hideMenu();
+    });
   }
 
   function updateDialogLanguage() {
@@ -398,6 +406,8 @@
     dialog.querySelector('.dmap-field-color span').textContent = t('Цвет связи');
     dialog.querySelector('.dmap-check span').textContent = t('Направленная связь');
     dialog.querySelector('[data-delete-connection]').textContent = t('Удалить связь');
+    dialog.querySelector('[data-swap-direction]').textContent = t('Поменять направление');
+    dialog.querySelector('[data-swap-direction]').textContent = t('Поменять направление');
     dialog.querySelectorAll('[data-dialog-cancel]').forEach(button => {
       if (button.textContent.trim() !== '×') button.textContent = t('Отмена');
     });
@@ -455,12 +465,6 @@
     if (hoveredSceneId && !getScene(hoveredSceneId)) hoveredSceneId = null;
     if (connectSourceId && !getScene(connectSourceId)) cancelConnectionMode();
     render();
-  }
-
-  function onSceneTitleChanged(event) {
-    if (!event.detail) return;
-    const input = nodesLayer.querySelector('[data-node-title="' + CSS.escape(event.detail.id) + '"]');
-    if (input && input !== document.activeElement) input.value = event.detail.title || '';
   }
 
   function render() {
@@ -537,7 +541,8 @@
         const related = !activeId || connection.fromSceneId === activeId || connection.toSceneId === activeId;
         const selected = connection.id === selectedConnectionId;
         const opacity = activeId && !related ? '.13' : (selected ? '1' : '.85');
-        extras.push('<path class="dmap-edge dmap-extra-edge' + (selected ? ' is-selected' : '') + '" data-connection-id="' + esc(connection.id) + '" d="' + curve.path + '" fill="none" stroke="' + color + '" stroke-width="' + (selected ? '3.2' : '2.25') + '" stroke-dasharray="' + esc(type.dash) + '" opacity="' + opacity + '" pointer-events="stroke"></path>');
+        extras.push('<path class="dmap-edge dmap-extra-edge-hit" data-connection-id="' + esc(connection.id) + '" d="' + curve.path + '" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"></path>');
+        extras.push('<path class="dmap-edge dmap-extra-edge' + (selected ? ' is-selected' : '') + '" d="' + curve.path + '" fill="none" stroke="' + color + '" stroke-width="' + (selected ? '3.2' : '2.25') + '" stroke-dasharray="' + esc(type.dash) + '" opacity="' + opacity + '" pointer-events="none"></path>');
         if (connection.directed) extras.push('<path class="dmap-edge-arrow" data-connection-id="' + esc(connection.id) + '" d="' + curve.arrow + '" fill="' + color + '" opacity="' + opacity + '" pointer-events="all"></path>');
         if (connection.label) {
           const midX = (curve.start.x + curve.end.x) / 2;
@@ -557,9 +562,15 @@
     const c1x = start.x + (fromRight ? span : -span);
     const c2x = end.x - (fromRight ? span : -span);
     const path = 'M ' + start.x + ' ' + start.y + ' C ' + c1x + ' ' + start.y + ', ' + c2x + ' ' + end.y + ', ' + end.x + ' ' + end.y;
-    const angle = Math.atan2(end.y - end.y, end.x - c2x) * 180 / Math.PI;
-    const arrow = 'M ' + end.x + ' ' + end.y + ' l -10 -5 l 0 10 Z';
-    return {path,arrow,start,end,angle};
+    const tangentX = end.x - c2x;
+    const tangentY = 0;
+    const tangentLength = Math.hypot(tangentX,tangentY) || 1;
+    const ux = tangentX / tangentLength;
+    const uy = tangentY / tangentLength;
+    const px = -uy, py = ux;
+    const baseX = end.x - ux*10, baseY = end.y - uy*10;
+    const arrow = 'M ' + end.x + ' ' + end.y + ' L ' + (baseX+px*5) + ' ' + (baseY+py*5) + ' L ' + (baseX-px*5) + ' ' + (baseY-py*5) + ' Z';
+    return {path,arrow,start,end};
   }
 
   function getRelatedSceneIds() {
@@ -602,7 +613,13 @@
 
   function onViewportClick(event) {
     if (Date.now() < ignoreClickUntil) return;
-    if (event.target.closest('[data-node-menu]')) return;
+    const menuButton = event.target.closest('[data-node-menu]');
+    if (menuButton) {
+      const rect = menuButton.getBoundingClientRect();
+      showMenu(rect.right,rect.bottom,{sceneId:menuButton.dataset.nodeMenu});
+      event.preventDefault();
+      return;
+    }
     const node = event.target.closest('[data-node-id]');
     if (node) {
       const id = node.dataset.nodeId;
@@ -846,6 +863,7 @@
     const type = getType(existing ? existing.type : 'general');
     dialog.querySelector('[data-connection-color]').value = existing && existing.color ? existing.color : type.color;
     dialog.querySelector('[data-delete-connection]').hidden = !existing;
+    dialog.querySelector('[data-swap-direction]').hidden = !existing;
     dialog.querySelector('[data-dialog-title]').textContent = existing ? t('Редактировать связь') : t('Настройка связи');
     dialog.showModal();
   }
@@ -973,7 +991,7 @@
     } else if (action === 'color') {
       colorTargetSceneId = sceneId;
       const current = layoutFor(sceneId).color || '#5a4b45';
-      const color = root.querySelector('.dmap-hidden-color');
+      const color = document.querySelector('.dmap-hidden-color');
       color.value = current;
       color.click();
     } else if (action === 'connect') {
@@ -1013,7 +1031,7 @@
   }
 
   function onKeyDown(event) {
-    if (event.code === 'Space' && !event.repeat && !isTypingTarget(event.target)) {
+    if (event.code === 'Space' && !event.repeat && root && !root.hidden && root.contains(event.target) && !isTypingTarget(event.target)) {
       spaceDown = true;
       if (viewport) viewport.classList.add('is-pan-ready');
       event.preventDefault();
@@ -1058,7 +1076,7 @@
   function init() {
     if (root || window.innerWidth <= 760) return;
     buildUI();
-    if (getScenes().length > 1) fitToView();
+    if (!hasSavedUIState && getScenes().length > 1) fitToView();
   }
 
   function start() {
