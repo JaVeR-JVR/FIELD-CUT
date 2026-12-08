@@ -11,7 +11,7 @@
   const NODE_H = 112;
   const GRID_X = 292;
   const GRID_Y = 150;
-  const MIN_ZOOM = 0.2;
+  const MIN_ZOOM = 0.01;
   const MAX_ZOOM = 1.8;
 
   const TYPES = [
