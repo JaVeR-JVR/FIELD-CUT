@@ -370,6 +370,9 @@
       if (dialog.dataset.colorModified !== 'true') dialog.querySelector('[data-connection-color]').value = type.color;
     });
     dialog.querySelector('[data-connection-color]').addEventListener('input', () => { dialog.dataset.colorModified = 'true'; });
+    dialog.querySelector('[data-connection-directed]').addEventListener('change', event => {
+      dialog.querySelector('[data-swap-direction]').hidden = !dialog.dataset.connectionId || !event.target.checked;
+    });
     dialog.querySelector('[data-swap-direction]').addEventListener('click', () => {
       const from = dialog.dataset.fromId;
       dialog.dataset.fromId = dialog.dataset.toId;
@@ -949,7 +952,7 @@
     dialog.dataset.colorModified = existing && existing.color ? 'true' : 'false';
     dialog.querySelector('[data-connection-color]').value = existing && existing.color ? existing.color : type.color;
     dialog.querySelector('[data-delete-connection]').hidden = !existing;
-    dialog.querySelector('[data-swap-direction]').hidden = !existing;
+    dialog.querySelector('[data-swap-direction]').hidden = !(existing && existing.directed);
     dialog.querySelector('[data-dialog-title]').textContent = existing ? t('Редактировать связь') : t('Настройка связи');
     dialog.showModal();
   }
@@ -1051,6 +1054,9 @@
         ]
       : [
           ['edit-connection',t('Редактировать связь')],
+          ['change-type',t('Изменить тип связи')],
+          ['change-color',t('Изменить цвет связи')],
+          ['change-direction',t('Изменить направление связи')],
           ['delete-connection',t('Удалить связь')]
         ];
     menu.innerHTML = items.map(item => '<button type="button" role="menuitem" data-menu-action="' + item[0] + '">' + esc(item[1]) + '</button>').join('');
@@ -1093,6 +1099,9 @@
     else if (action === 'delete-scene') {
       api.deleteScene(sceneId);
     } else if (action === 'edit-connection') openConnectionDialog(connectionId);
+    else if (action === 'change-type') { openConnectionDialog(connectionId); dialog.querySelector('[data-connection-type]').focus(); }
+    else if (action === 'change-color') { openConnectionDialog(connectionId); dialog.querySelector('[data-connection-color]').focus(); }
+    else if (action === 'change-direction') { openConnectionDialog(connectionId); dialog.querySelector('[data-connection-directed]').focus(); }
     else if (action === 'delete-connection') {
       const next = clone(mapData);
       next.connections = next.connections.filter(item => item.id !== connectionId);
