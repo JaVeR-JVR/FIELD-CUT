@@ -364,6 +364,12 @@
     dialog.querySelector('[data-connection-form]').addEventListener('submit', onConnectionSubmit);
     dialog.querySelectorAll('[data-dialog-cancel]').forEach(button => button.addEventListener('click', () => dialog.close()));
     dialog.querySelector('[data-delete-connection]').addEventListener('click', deleteSelectedConnection);
+    dialog.querySelector('[data-connection-type]').addEventListener('change', event => {
+      const type = getType(event.target.value);
+      dialog.querySelector('[data-connection-directed]').checked = !!type.directed;
+      if (dialog.dataset.colorModified !== 'true') dialog.querySelector('[data-connection-color]').value = type.color;
+    });
+    dialog.querySelector('[data-connection-color]').addEventListener('input', () => { dialog.dataset.colorModified = 'true'; });
     dialog.querySelector('[data-swap-direction]').addEventListener('click', () => {
       const from = dialog.dataset.fromId;
       dialog.dataset.fromId = dialog.dataset.toId;
@@ -564,7 +570,7 @@
         if (connection.label) {
           const midX = (curve.start.x + curve.end.x) / 2;
           const midY = (curve.start.y + curve.end.y) / 2 - 9;
-          extras.push('<text class="dmap-edge-label" x="' + midX + '" y="' + midY + '" text-anchor="middle" fill="' + color + '">' + esc(connection.label) + '</text>');
+          extras.push('<text class="dmap-edge-label" x="' + midX + '" y="' + midY + '" text-anchor="middle" fill="' + color + '" opacity="' + opacity + '">' + esc(connection.label) + '</text>');
         }
       });
     }
@@ -896,6 +902,7 @@
     dialog.querySelector('[data-connection-directed]').checked = existing
       ? !!existing.directed : !!getType('general').directed;
     const type = getType(existing ? existing.type : 'general');
+    dialog.dataset.colorModified = existing && existing.color ? 'true' : 'false';
     dialog.querySelector('[data-connection-color]').value = existing && existing.color ? existing.color : type.color;
     dialog.querySelector('[data-delete-connection]').hidden = !existing;
     dialog.querySelector('[data-swap-direction]').hidden = !existing;
@@ -965,8 +972,8 @@
     const id = edge.dataset.connectionId;
     selectedConnectionId = id;
     const connection = mapData.connections.find(item => item.id === id);
+    drawEdges();
     if (connection) openConnectionDialog(id);
-    else drawEdges();
   }
 
   function onEdgeContextMenu(event) {
@@ -975,6 +982,7 @@
     event.preventDefault();
     event.stopPropagation();
     selectedConnectionId = edge.dataset.connectionId;
+    drawEdges();
     showMenu(event.clientX,event.clientY,{connectionId:selectedConnectionId});
   }
 
