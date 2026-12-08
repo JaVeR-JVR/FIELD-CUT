@@ -13,11 +13,14 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
+import re
 import sys
 from pathlib import Path
 from collections import defaultdict
 
 IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.heic', '.heif', '.bmp', '.tif', '.tiff'}
+VIDEO_EXTENSIONS = {'.mp4', '.mov', '.m4v', '.webm', '.mkv', '.avi', '.mpg', '.mpeg', '.3gp', '.mts', '.m2ts'}
 
 
 def norm_path(value: str) -> str:
@@ -90,17 +93,27 @@ def main() -> int:
 
     by_path = defaultdict(list)
     by_name = defaultdict(list)
+    video_by_path = defaultdict(list)
+    video_by_name = defaultdict(list)
     scanned = []
+    scanned_videos = []
     for path in source_dir.rglob('*'):
-        if path.is_file() and path.suffix.casefold() in IMAGE_EXTENSIONS:
-            rel = norm_path(path.relative_to(source_dir).as_posix())
+        if not path.is_file():
+            continue
+        rel = norm_path(path.relative_to(source_dir).as_posix())
+        suffix = path.suffix.casefold()
+        if suffix in IMAGE_EXTENSIONS:
             by_path[rel].append(path)
             by_name[norm_name(path.name)].append(path)
             scanned.append(path)
-    for bucket in by_path.values():
-        bucket.sort(key=lambda p: str(p).casefold())
-    for bucket in by_name.values():
-        bucket.sort(key=lambda p: str(p).casefold())
+        elif suffix in VIDEO_EXTENSIONS:
+            video_by_path[rel].append(path)
+            video_by_name[norm_name(path.name)].append(path)
+            scanned_videos.append(path)
+    for mapping in (by_path, by_name, video_by_path, video_by_name):
+        for bucket in mapping.values():
+            bucket.sort(key=lambda p: str(p).casefold())
+    ffmpeg_bin = shutil.which('ffmpeg')
 
     used: set[Path] = set()
     restore_dir = output_dir / 'RESTORE_MEDIA'
@@ -108,6 +121,9 @@ def main() -> int:
     restored = 0
     missing = 0
     ambiguous = 0
+    video_frames_restored = 0
+    missing_video_frames = 0
+    ambiguous_video_matches = 0
     updated_media = []
 
     for index, item in enumerate(media, start=1):
@@ -116,6 +132,73 @@ def main() -> int:
         item = dict(item)
         media_id = str(item.get('id') or f'frame-{index:06d}')
         source_name = str(item.get('originalFilename') or item.get('filename') or item.get('name') or '')
+        safe_id = ''.join(ch for ch in media_id if ch.isalnum() or ch in '-_') or f'frame-{index:06d}'
+
+        # Recreate video-derived frames from their original video and stored timecode.
+        if item.get('generatedFromVideo'):
+            source_video = str(item.get('sourceVideo') or item.get('video') or '')
+            wanted_video = norm_path(source_video)
+            video_candidate = None
+            for rel, bucket in video_by_path.items():
+                if wanted_video and (rel == wanted_video or rel.endswith('/' + wanted_video) or wanted_video.endswith('/' + rel)):
+                    if bucket:
+                        video_candidate = bucket[0]
+                        break
+            if video_candidate is None and source_video:
+                options = video_by_name.get(norm_name(Path(source_video).name), [])
+                if not options and item.get('video'):
+                    options = video_by_name.get(norm_name(Path(str(item.get('video'))).name), [])
+                if options:
+                    video_candidate = options[0]
+                    if len(options) > 1:
+                        ambiguous_video_matches += 1
+
+            timestamp = str(item.get('timecode') or '')
+            if timestamp and not re.fullmatch(r'\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?', timestamp):
+                try:
+                    timestamp = f'{float(timestamp):.3f}'
+                except ValueError:
+                    timestamp = ''
+
+            if video_candidate and ffmpeg_bin and timestamp:
+                target_name = f'{safe_id}.jpg'
+                target = restore_dir / target_name
+                command = [
+                    ffmpeg_bin, '-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+                    '-ss', timestamp, '-i', str(video_candidate),
+                    '-frames:v', '1', '-vf', "scale='min(1600,iw)':-2",
+                    '-q:v', '3', str(target),
+                ]
+                try:
+                    result = subprocess.run(command, capture_output=True, text=True, timeout=90, check=False)
+                    if result.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
+                        raise RuntimeError((result.stderr or 'FFmpeg did not create an image.').strip())
+                    item['filename'] = source_name or item.get('filename') or target_name
+                    item['relativePath'] = f'RESTORE_MEDIA/{target_name}'
+                    item['restoredFilename'] = target_name
+                    item['restored'] = True
+                    item.pop('missing', None)
+                    item.pop('recoveryError', None)
+                    restored += 1
+                    video_frames_restored += 1
+                    updated_media.append(item)
+                    continue
+                except Exception as exc:
+                    item['recoveryError'] = str(exc)[:500]
+            else:
+                if not video_candidate:
+                    item['recoveryError'] = 'Original video was not found in the selected folder.'
+                elif not ffmpeg_bin:
+                    item['recoveryError'] = 'FFmpeg is not installed. Install FFmpeg to recreate video frames.'
+                else:
+                    item['recoveryError'] = 'Video frame timecode is missing or invalid.'
+            item['restored'] = False
+            item['missing'] = True
+            missing += 1
+            missing_video_frames += 1
+            updated_media.append(item)
+            continue
+
         wanted_path = norm_path(item.get('relativePath') or item.get('src') or source_name)
         candidate = None
 
@@ -137,7 +220,6 @@ def main() -> int:
         if candidate:
             used.add(candidate)
             suffix = candidate.suffix.lower() or '.jpg'
-            safe_id = ''.join(ch for ch in media_id if ch.isalnum() or ch in '-_') or f'frame-{index:06d}'
             target_name = f'{safe_id}{suffix}'
             target = restore_dir / target_name
             shutil.copy2(candidate, target)
@@ -155,10 +237,15 @@ def main() -> int:
         updated_media.append(item)
 
     data['format'] = 'field-cut-project'
-    data['version'] = max(2, int(data.get('version') or 1))
+    data['version'] = max(3, int(data.get('version') or 1))
     data['media'] = updated_media
     data['recovery'] = {
         'createdBy': 'fieldcut-restore.py',
+        'ffmpegAvailable': bool(ffmpeg_bin),
+        'scannedVideos': len(scanned_videos),
+        'videoFramesRestored': video_frames_restored,
+        'missingVideoFrames': missing_video_frames,
+        'ambiguousVideoMatches': ambiguous_video_matches,
         'sourceProject': project_file.name,
         'sourceFolder': source_dir.name,
         'scannedImages': len(scanned),
@@ -172,17 +259,23 @@ def main() -> int:
     report = [
         'FIELD CUT / MEDIA RECOVERY',
         f'Project: {data.get("projectName", data.get("project", "FIELD CUT"))}',
-        f'Files scanned: {len(scanned)}',
+        f'Images scanned: {len(scanned)}',
+        f'Videos scanned: {len(scanned_videos)}',
         f'Media entries: {len(updated_media)}',
         f'Restored: {restored}',
         f'Missing: {missing}',
-        f'Ambiguous filename matches: {ambiguous}',
+        f'Ambiguous image filename matches: {ambiguous}',
+        f'Video-derived frames restored: {video_frames_restored}',
+        f'Video-derived frames missing: {missing_video_frames}',
+        f'FFmpeg available: {bool(ffmpeg_bin)}',
+        f'Ambiguous video matches: {ambiguous_video_matches}',
         '',
         'NEXT:',
         '1. Open FIELD CUT in your browser.',
         '2. Import fieldcut-restored.fieldcut.json.',
         '3. Press “Найти фото” and select the RESTORE_MEDIA folder.',
         '4. Missing images remain visible as MISSING MEDIA placeholders.',
+        '5. To restore video-derived frames, install FFmpeg and select the folder containing the original videos.',
     ]
     (output_dir / 'RECOVERY-REPORT.txt').write_text('\n'.join(report) + '\n', encoding='utf-8')
 
