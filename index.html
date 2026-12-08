@@ -356,7 +356,7 @@
       getDirectorNodeMap: () => JSON.parse(JSON.stringify(directorNodeMap)),
       setDirectorNodeMap: value => { directorNodeMap=normalizeDirectorNodeMap(value,scenes); scheduleSave(); return JSON.parse(JSON.stringify(directorNodeMap)); },
       createScene: () => addScene(),
-      renameScene: (id,title) => { const scene=getScene(id); if(!scene)return false; scene.title=String(title||'').slice(0,120); updateTargetScenes(); const timelineTitle=$('[data-scene-title]',sceneList).find(input=>input.dataset.sceneTitle===id); if(timelineTitle&&timelineTitle!==document.activeElement)timelineTitle.value=scene.title; scheduleSave(); window.dispatchEvent(new CustomEvent('fieldcut:scene-title-changed',{detail:{id:scene.id,title:scene.title}})); return true; },
+      renameScene: (id,title) => { const scene=getScene(id); if(!scene)return false; scene.title=String(title||'').slice(0,120); updateTargetScenes(); const timelineTitle=$$('[data-scene-title]',sceneList).find(input=>input.dataset.sceneTitle===id); if(timelineTitle&&timelineTitle!==document.activeElement)timelineTitle.value=scene.title; scheduleSave(); window.dispatchEvent(new CustomEvent('fieldcut:scene-title-changed',{detail:{id:scene.id,title:scene.title}})); return true; },
       deleteScene: id => deleteScene(id),
       moveScene: (id,delta) => moveScene(id,delta),
       reorderScene: (sourceId,targetId,after) => reorderScene(sourceId,targetId,after),
