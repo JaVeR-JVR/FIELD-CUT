@@ -358,6 +358,6 @@
   document.addEventListener('change', event => {
     if (event.target.matches('[data-select-media]')) renderBins();
   });
-  window.FIELD_CUT_MEDIA = {handleFiles, renderBins};
+  window.FIELD_CUT_MEDIA = {handleFiles, renderBins, clearPending: () => { if (running) throw new Error('Сначала останови извлечение видео.'); videoQueue = []; panel.classList.remove('is-visible'); panel.classList.add('hidden'); $('#extractFramesBtn').disabled = true; $('#videoQueueInfo').textContent = 'Выбери один или несколько видеофайлов.'; progress(0); return true; }};
   api.ready.then(() => { updateInterval(); renderBins(); }).catch(error => console.error('FIELD CUT initialization error', error));
 })();
