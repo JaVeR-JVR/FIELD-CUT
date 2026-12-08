@@ -253,7 +253,7 @@
     [/ · Сцен: /g, ' · Scenes: ']
   ];
   const skipped = 'SCRIPT,STYLE,TEXTAREA,INPUT';
-  const protectedSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.timeline-note,.scene-title,.project-name,.footer-name,.brand-name,.dmap-edge-label';
+  const protectedSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.timeline-note,.scene-title,.project-name,.footer-name,.brand-name,.dmap-edge-label,.dmap-dialog-pair';
   const protectedAttributeSelectors = '.media-name,.media-sub,.timeline-file,.timeline-data,.footer-name,.brand-name';
   const originals = new WeakMap();
   const rendered = new WeakMap();
