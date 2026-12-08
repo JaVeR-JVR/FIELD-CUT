@@ -101,7 +101,7 @@
     if (saveUiFrame) cancelAnimationFrame(saveUiFrame);
     saveUiFrame = requestAnimationFrame(() => {
       saveUiFrame = 0;
-      if (root && !ui.collapsed) {
+      if (root && !ui.collapsed && window.innerWidth > 760) {
         const rect = root.getBoundingClientRect();
         ui.width = Math.round(rect.width);
         ui.height = Math.round(rect.height);
@@ -407,6 +407,7 @@
       const observer = new ResizeObserver(() => {
         if (ui.collapsed) return;
         const rect = root.getBoundingClientRect();
+        if (!rect.width || !rect.height || window.innerWidth <= 760) return;
         ui.width = Math.round(rect.width);
         ui.height = Math.round(rect.height);
         saveUIState();
@@ -1101,6 +1102,7 @@
   }
 
   function onWindowResize() {
+    if (window.innerWidth <= 760) return;
     clampWindow();
     applyView();
     saveUIState();
