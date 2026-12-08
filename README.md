@@ -1,5 +1,8 @@
 # FIELD CUT — JVR Edit Board
 
+**Live site:** https://javer-jvr.github.io/FIELD-CUT/  
+**JVR project index:** https://javer-jvr.github.io/
+
 Статическая монтажная доска для GitHub Pages. Сайт не содержит фотографий и не отправляет пользовательские изображения на сервер: медиафайлы импортируются непосредственно в браузер и хранятся в IndexedDB.
 
 ## Возможности
