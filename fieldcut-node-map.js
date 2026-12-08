@@ -583,6 +583,16 @@
     const scenes = getScenes();
     const sceneIndex = scenes.findIndex(scene => scene.id === sceneId);
     if (sceneIndex < 0) return;
+    const movedPosition = layoutFor(sceneId);
+    const nextWidth = Math.max(parseFloat(world.style.width) || 1600,movedPosition.x + NODE_W + 500);
+    const nextHeight = Math.max(parseFloat(world.style.height) || 900,movedPosition.y + NODE_H + 400);
+    if (nextWidth !== parseFloat(world.style.width) || nextHeight !== parseFloat(world.style.height)) {
+      world.style.width = nextWidth + 'px';
+      world.style.height = nextHeight + 'px';
+      svgLayer.setAttribute('width',nextWidth);
+      svgLayer.setAttribute('height',nextHeight);
+      svgLayer.setAttribute('viewBox','0 0 ' + nextWidth + ' ' + nextHeight);
+    }
     const primaryGroup = root.querySelector('[data-primary-edges]');
     const pairs = [];
     if (sceneIndex > 0) pairs.push([scenes[sceneIndex-1],scenes[sceneIndex]]);
