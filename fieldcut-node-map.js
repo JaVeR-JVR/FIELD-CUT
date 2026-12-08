@@ -1047,11 +1047,7 @@
     } else if (action === 'earlier') api.moveScene(sceneId,-1);
     else if (action === 'later') api.moveScene(sceneId,1);
     else if (action === 'delete-scene') {
-      const scene = getScene(sceneId);
-      if (!scene) return;
-      const connections = mapData.connections.filter(item => item.fromSceneId === sceneId || item.toSceneId === sceneId).length;
-      const message = t('Удалить эту сцену? Кадры будут перенесены в предыдущую сцену, а её дополнительные связи удалены.') + (connections ? ' ' + t('Связей будет удалено: ') + connections + '.' : '');
-      if (confirm(message)) api.deleteScene(sceneId);
+      api.deleteScene(sceneId);
     } else if (action === 'edit-connection') openConnectionDialog(connectionId);
     else if (action === 'delete-connection') {
       const next = clone(mapData);
