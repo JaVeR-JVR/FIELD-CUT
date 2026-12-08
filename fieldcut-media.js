@@ -6,7 +6,7 @@
   const tr = value => window.FIELD_CUT_I18N?.t?.(value) ?? value;
   if (!api) { console.error('FIELD CUT API unavailable'); return; }
   const imageExt = /\.(jpe?g|png|webp|gif|avif|heic|heif|bmp|tiff?)$/i;
-  const videoExt = /\.(mp4|mov|m4v|webm|mkv|avi|mpg|mpeg|3gp)$/i;
+  const videoExt = /\.(mp4|mov|m4v|webm|mkv|avi|mpg|mpeg|3gp|mts|m2ts)$/i;
   const panel = $('#videoExtractPanel');
   const mediaPanel = $('#mediaPanel');
   const binList = $('#binList');
@@ -27,6 +27,16 @@
     const stem = String(name || 'VIDEO').replace(/\.[^.]*$/, '').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80);
     return stem + '_FC_' + String(n).padStart(4,'0') + '_' + tc(seconds).replace(/[:.]/g,'-') + '.jpg';
   }
+  function stableFrameId(sourcePath,seconds) {
+    const value = String(sourcePath || '') + '::' + tc(seconds);
+    let first = 0x811c9dc5, second = 0x9e3779b9;
+    for (let i=0;i<value.length;i++) {
+      const code = value.charCodeAt(i);
+      first = Math.imul(first ^ code,0x01000193);
+      second = Math.imul(second ^ code,0x85ebca6b);
+    }
+    return 'fc-video-' + (first >>> 0).toString(16).padStart(8,'0') + (second >>> 0).toString(16).padStart(8,'0');
+  }
   function status(text) { $('#extractStatus').textContent = text; }
   function progress(value) { $('#extractProgressBar').style.width = Math.max(0, Math.min(100, value)) + '%'; }
   function updateInterval() { $('#frameIntervalValue').textContent = Number($('#frameInterval').value || 5) + ' SEC'; }
@@ -35,7 +45,8 @@
     const files = [...(fileList || [])];
     if (!files.length) return;
     const images = files.filter(f => imageExt.test(f.name) || (f.type && f.type.startsWith('image/')));
-    const videos = files.filter(f => (f.type && f.type.startsWith('video/')) || videoExt.test(f.name));
+    const imageSet = new Set(images);
+    const videos = files.filter(f => !imageSet.has(f) && ((f.type && f.type.startsWith('video/')) || videoExt.test(f.name)));
     if (images.length) await api.importImages(images);
     if (videos.length) {
       videoQueue.push(...videos);
@@ -128,7 +139,7 @@
     const blob = await canvasBlob(canvas);
     const sourcePath = file.relativePath || file.webkitRelativePath || file.name;
     const filename = frameFilename(file.name, number, seconds);
-    const id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'fc-video-' + Date.now().toString(36) + '-' + number;
+    const id = stableFrameId(sourcePath,seconds);
     await api.addGeneratedMedia({
       id, filename, originalFilename: filename,
       relativePath: sourcePath + '::' + tc(seconds),
@@ -154,8 +165,9 @@
       for (let seconds = interval; seconds < lastFrameTime - 0.01; seconds += interval) frameTimes.push(seconds);
       if (lastFrameTime > 0.01 && Math.abs(frameTimes[frameTimes.length - 1] - lastFrameTime) > 0.05) frameTimes.push(lastFrameTime);
       const frameCount = frameTimes.length;
+      let wasCancelled = false;
       for (let index = 0; index < frameTimes.length; index++) {
-        if (cancel) break;
+        if (cancel) { wasCancelled = true; break; }
         const seconds = frameTimes[index];
         if (seconds > 0) await seek(video, seconds);
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -166,7 +178,8 @@
         status(file.name + ' · кадр ' + (index + 1) + ' / ' + frameCount + ' · ' + tc(seconds));
         if (index % 2 === 1) await wait(0);
       }
-      stats.files++;
+      if (!wasCancelled) stats.files++;
+      return wasCancelled;
     } finally {
       try { video.pause(); video.removeAttribute('src'); video.load(); } catch {}
       URL.revokeObjectURL(url);
@@ -187,7 +200,12 @@
       for (let index = 0; index < videos.length; index++) {
         if (cancel) { videoQueue = videos.slice(index).concat(videoQueue); break; }
         try {
-          await extractFile(videos[index], interval, folderId, index, videos.length, stats);
+          const wasCancelled = await extractFile(videos[index], interval, folderId, index, videos.length, stats);
+          if (wasCancelled) {
+            // Reprocessing is safe: frame IDs are deterministic, so completed frames are replaced, not duplicated.
+            videoQueue = videos.slice(index).concat(videoQueue);
+            break;
+          }
         } catch (error) {
           stats.failed.push(videos[index].name + ': ' + (error?.message || String(error)));
           console.warn('FIELD CUT video extraction failed', videos[index].name, error);
@@ -198,9 +216,16 @@
       $('#cancelExtractBtn').disabled = true;
       await api.refresh();
       $('#extractFramesBtn').disabled = videoQueue.length === 0;
-      if (videoQueue.length) $('#videoQueueInfo').textContent = 'В очереди ещё ' + videoQueue.length + ' видео. Нажми «Извлечь кадры», чтобы продолжить.';
+      if (videoQueue.length) {
+        $('#videoQueueInfo').textContent = tr('В очереди ещё ' + videoQueue.length + ' видео. Нажми «Извлечь кадры», чтобы продолжить.');
+      } else if (stats.failed.length) {
+        $('#videoQueueInfo').textContent = tr('Часть видео не удалось декодировать. Проверь кодек; MP4/H.264 поддерживается чаще всего.');
+      } else if (cancel) {
+        $('#videoQueueInfo').textContent = tr('Остановлено. Можно продолжить обработку очереди.');
+      } else {
+        $('#videoQueueInfo').textContent = tr('Обработка завершена.');
+      }
       status((cancel ? 'Остановлено. ' : 'Готово. ') + 'Сохранено кадров: ' + stats.done + '.' + (stats.failed.length ? ' Проблемы: ' + stats.failed.join(' | ') : ''));
-      $('#videoQueueInfo').textContent = stats.failed.length ? 'Часть видео не удалось декодировать. Проверь кодек; MP4/H.264 поддерживается чаще всего.' : 'Обработка завершена.';
       api.toast('Извлечено кадров: ' + stats.done);
       cancel = false;
     }

@@ -84,6 +84,10 @@ def main() -> int:
         print(f'Не удалось прочитать JSON: {exc}')
         return 2
 
+    if not isinstance(data, dict):
+        print('Корень JSON должен быть объектом проекта FIELD CUT.')
+        return 2
+
     media = data.get('media')
     if not isinstance(media, list):
         media = data.get('shots', [])
@@ -97,8 +101,17 @@ def main() -> int:
     video_by_name = defaultdict(list)
     scanned = []
     scanned_videos = []
+    restore_dir = output_dir / 'RESTORE_MEDIA'
+    restore_dir.mkdir(parents=True, exist_ok=True)
+    restore_root = restore_dir.resolve()
     for path in source_dir.rglob('*'):
         if not path.is_file():
+            continue
+        try:
+            resolved_path = path.resolve()
+            if resolved_path == restore_root or restore_root in resolved_path.parents:
+                continue
+        except OSError:
             continue
         rel = norm_path(path.relative_to(source_dir).as_posix())
         suffix = path.suffix.casefold()
@@ -116,8 +129,6 @@ def main() -> int:
     ffmpeg_bin = shutil.which('ffmpeg')
 
     used: set[Path] = set()
-    restore_dir = output_dir / 'RESTORE_MEDIA'
-    restore_dir.mkdir(parents=True, exist_ok=True)
     restored = 0
     missing = 0
     ambiguous = 0
@@ -237,7 +248,11 @@ def main() -> int:
         updated_media.append(item)
 
     data['format'] = 'field-cut-project'
-    data['version'] = max(3, int(data.get('version') or 1))
+    try:
+        source_version = int(data.get('version') or 1)
+    except (TypeError, ValueError):
+        source_version = 1
+    data['version'] = max(4, source_version)
     data['media'] = updated_media
     data['recovery'] = {
         'createdBy': 'fieldcut-restore.py',

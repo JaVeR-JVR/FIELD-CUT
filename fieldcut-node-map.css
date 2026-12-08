@@ -100,3 +100,7 @@
 @media(prefers-reduced-motion:reduce){
   .dmap-tool,.dmap-node,.dmap-extra-edge{transition:none}
 }
+
+@media print{
+  .dmap-window,.dmap-restore,.dmap-context-menu,.dmap-dialog,.dmap-hidden-color,[data-open-director-map]{display:none!important}
+}

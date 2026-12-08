@@ -11,7 +11,7 @@
   const NODE_H = 112;
   const GRID_X = 292;
   const GRID_Y = 150;
-  const MIN_ZOOM = 0.01;
+  const MIN_ZOOM = 0.001;
   const MAX_ZOOM = 1.8;
 
   const TYPES = [
@@ -141,7 +141,8 @@
   }
 
   function layoutFor(id) {
-    return mapData.layout && mapData.layout[id] ? mapData.layout[id] : {x:72,y:100,color:null};
+    return mapData.layout && Object.prototype.hasOwnProperty.call(mapData.layout,id)
+      ? mapData.layout[id] : {x:72,y:100,color:null};
   }
 
   function getNodeCenter(id) {
@@ -546,8 +547,8 @@
     if (!svgLayer || !world) return;
     const scenes = getScenes();
     const positions = scenes.map(scene => ({id:scene.id,center:getNodeCenter(scene.id),layout:layoutFor(scene.id)}));
-    const maxX = Math.max(1600, ...positions.map(item => item.layout.x + NODE_W + 500));
-    const maxY = Math.max(900, ...positions.map(item => item.layout.y + NODE_H + 400));
+    const maxX = positions.reduce((max,item) => Math.max(max,item.layout.x + NODE_W + 500),1600);
+    const maxY = positions.reduce((max,item) => Math.max(max,item.layout.y + NODE_H + 400),900);
     world.style.width = maxX + 'px';
     world.style.height = maxY + 'px';
     svgLayer.setAttribute('width', maxX);
@@ -902,10 +903,13 @@
     const scenes = getScenes();
     if (!scenes.length) return;
     const points = scenes.map(scene => layoutFor(scene.id));
-    const minX = Math.min(...points.map(point => point.x));
-    const minY = Math.min(...points.map(point => point.y));
-    const maxX = Math.max(...points.map(point => point.x + NODE_W));
-    const maxY = Math.max(...points.map(point => point.y + NODE_H));
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const point of points) {
+      minX = Math.min(minX,point.x);
+      minY = Math.min(minY,point.y);
+      maxX = Math.max(maxX,point.x + NODE_W);
+      maxY = Math.max(maxY,point.y + NODE_H);
+    }
     const width = Math.max(1,viewport.clientWidth-70);
     const height = Math.max(1,viewport.clientHeight-70);
     const zoom = Math.min(1.35,width/(maxX-minX),height/(maxY-minY));
