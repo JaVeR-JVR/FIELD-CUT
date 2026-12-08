@@ -844,10 +844,20 @@
   }
 
   function onWheel(event) {
-    if (!(event.ctrlKey || event.metaKey)) return;
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      zoomAt(event.clientX - rect.left,event.clientY - rect.top,event.deltaY < 0 ? 1.12 : 1/1.12);
+      return;
+    }
+    const deltaX = event.shiftKey ? event.deltaY : event.deltaX;
+    const deltaY = event.shiftKey ? 0 : event.deltaY;
+    if (!deltaX && !deltaY) return;
     event.preventDefault();
-    const rect = viewport.getBoundingClientRect();
-    zoomAt(event.clientX - rect.left,event.clientY - rect.top,event.deltaY < 0 ? 1.12 : 1/1.12);
+    ui.view.x -= deltaX;
+    ui.view.y -= deltaY;
+    applyView();
+    saveUIState();
   }
 
   function zoomAt(x,y,factor) {
