@@ -988,7 +988,9 @@
     };
     const next = clone(mapData);
     const duplicate = next.connections.find(item => {
-      if (item.id === connectionId || item.type !== nextConnection.type || item.directed !== nextConnection.directed) return false;
+      if (item.id === connectionId || item.type !== nextConnection.type || item.directed !== nextConnection.directed || (item.label || '') !== nextConnection.label) return false;
+      const existingColor = item.color || getType(item.type).color;
+      if (existingColor !== nextConnection.color) return false;
       if (nextConnection.directed) return item.fromSceneId === fromId && item.toSceneId === toId;
       return (item.fromSceneId === fromId && item.toSceneId === toId) || (item.fromSceneId === toId && item.toSceneId === fromId);
     });
