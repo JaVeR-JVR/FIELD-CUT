@@ -168,7 +168,7 @@
     if (running || !videoQueue.length) return;
     running = true;
     cancel = false;
-    const videos = videoQueue.slice();
+    const videos = videoQueue.splice(0);
     const interval = Number($('#frameInterval').value || 5);
     const folderId = api.getActiveFolderTarget();
     const stats = {done:0, files:0, failed:[]};
@@ -176,7 +176,7 @@
     $('#cancelExtractBtn').disabled = false;
     try {
       for (let index = 0; index < videos.length; index++) {
-        if (cancel) break;
+        if (cancel) { videoQueue = videos.slice(index).concat(videoQueue); break; }
         try {
           await extractFile(videos[index], interval, folderId, index, videos.length, stats);
         } catch (error) {
@@ -187,9 +187,9 @@
     } finally {
       running = false;
       $('#cancelExtractBtn').disabled = true;
-      videoQueue = [];
       await api.refresh();
-      $('#extractFramesBtn').disabled = true;
+      $('#extractFramesBtn').disabled = videoQueue.length === 0;
+      if (videoQueue.length) $('#videoQueueInfo').textContent = 'В очереди ещё ' + videoQueue.length + ' видео. Нажми «Извлечь кадры», чтобы продолжить.';
       status((cancel ? 'Остановлено. ' : 'Готово. ') + 'Сохранено кадров: ' + stats.done + '.' + (stats.failed.length ? ' Проблемы: ' + stats.failed.join(' | ') : ''));
       $('#videoQueueInfo').textContent = stats.failed.length ? 'Часть видео не удалось декодировать. Проверь кодек; MP4/H.264 поддерживается чаще всего.' : 'Обработка завершена.';
       api.toast('Извлечено кадров: ' + stats.done);
@@ -305,6 +305,12 @@
     const target = event.target.closest('[data-drop-bin]');
     if (!target) return;
     event.preventDefault();
+    event.stopPropagation();
+    if ([...(event.dataTransfer?.types || [])].includes('Files')) {
+      api.setActiveFolder(target.dataset.dropBin);
+      await handleFiles(await readDropFiles(event.dataTransfer));
+      return;
+    }
     binList.querySelectorAll('.bin-drop-hover').forEach(element => element.classList.remove('bin-drop-hover'));
     const id = event.dataTransfer.getData('application/x-fieldcut-media') || event.dataTransfer.getData('text/plain');
     if (id) await api.moveToFolder([id], target.dataset.dropBin);
