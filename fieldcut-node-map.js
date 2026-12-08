@@ -547,8 +547,8 @@
     for (let i=0;i<positions.length-1;i++) {
       const from = positions[i], to = positions[i+1];
       const curve = makeCurve(from.layout,to.layout);
-      mainMarkup.push('<path class="dmap-edge dmap-primary-edge" d="' + curve.path + '" fill="none" stroke="#76645b" stroke-width="2.1" opacity=".8"></path>');
-      mainMarkup.push('<path class="dmap-edge-arrow dmap-primary-arrow" d="' + curve.arrow + '" fill="#a28d82"></path>');
+      mainMarkup.push('<path class="dmap-edge dmap-primary-edge" data-edge-role="line" data-primary-from="' + esc(from.id) + '" data-primary-to="' + esc(to.id) + '" d="' + curve.path + '" fill="none" stroke="#76645b" stroke-width="2.1" opacity=".8"></path>');
+      mainMarkup.push('<path class="dmap-edge-arrow dmap-primary-arrow" data-edge-role="arrow" data-primary-from="' + esc(from.id) + '" data-primary-to="' + esc(to.id) + '" d="' + curve.arrow + '" fill="#a28d82"></path>');
     }
     root.querySelector('[data-primary-edges]').innerHTML = mainMarkup.join('');
 
@@ -565,17 +565,50 @@
         const related = !activeId || connection.fromSceneId === activeId || connection.toSceneId === activeId;
         const selected = connection.id === selectedConnectionId;
         const opacity = activeId && !related ? '.13' : (selected ? '1' : '.85');
-        extras.push('<path class="dmap-edge dmap-extra-edge-hit" data-connection-id="' + esc(connection.id) + '" d="' + curve.path + '" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"></path>');
-        extras.push('<path class="dmap-edge dmap-extra-edge' + (selected ? ' is-selected' : '') + '" d="' + curve.path + '" fill="none" stroke="' + color + '" stroke-width="' + (selected ? '3.2' : '2.25') + '" stroke-dasharray="' + esc(type.dash) + '" opacity="' + opacity + '" pointer-events="none"></path>');
-        if (connection.directed) extras.push('<path class="dmap-edge-arrow" data-connection-id="' + esc(connection.id) + '" d="' + curve.arrow + '" fill="' + color + '" opacity="' + opacity + '" pointer-events="all"></path>');
+        extras.push('<path class="dmap-edge dmap-extra-edge-hit" data-connection-id="' + esc(connection.id) + '" data-edge-role="hit" d="' + curve.path + '" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"></path>');
+        extras.push('<path class="dmap-edge dmap-extra-edge' + (selected ? ' is-selected' : '') + '" data-connection-id="' + esc(connection.id) + '" data-edge-role="line" d="' + curve.path + '" fill="none" stroke="' + color + '" stroke-width="' + (selected ? '3.2' : '2.25') + '" stroke-dasharray="' + esc(type.dash) + '" opacity="' + opacity + '" pointer-events="none"></path>');
+        if (connection.directed) extras.push('<path class="dmap-edge-arrow" data-connection-id="' + esc(connection.id) + '" data-edge-role="arrow" d="' + curve.arrow + '" fill="' + color + '" opacity="' + opacity + '" pointer-events="all"></path>');
         if (connection.label) {
           const midX = (curve.start.x + curve.end.x) / 2;
           const midY = (curve.start.y + curve.end.y) / 2 - 9;
-          extras.push('<text class="dmap-edge-label" x="' + midX + '" y="' + midY + '" text-anchor="middle" fill="' + color + '" opacity="' + opacity + '">' + esc(connection.label) + '</text>');
+          extras.push('<text class="dmap-edge-label" data-connection-id="' + esc(connection.id) + '" data-edge-role="label" x="' + midX + '" y="' + midY + '" text-anchor="middle" fill="' + color + '" opacity="' + opacity + '">' + esc(connection.label) + '</text>');
         }
       });
     }
     root.querySelector('[data-extra-edges]').innerHTML = extras.join('');
+  }
+
+  function updateEdgesForScene(sceneId) {
+    if (!svgLayer) return;
+    const scenes = getScenes();
+    const sceneIndex = scenes.findIndex(scene => scene.id === sceneId);
+    if (sceneIndex < 0) return;
+    const primaryGroup = root.querySelector('[data-primary-edges]');
+    const pairs = [];
+    if (sceneIndex > 0) pairs.push([scenes[sceneIndex-1],scenes[sceneIndex]]);
+    if (sceneIndex < scenes.length-1) pairs.push([scenes[sceneIndex],scenes[sceneIndex+1]]);
+    pairs.forEach(([fromScene,toScene]) => {
+      const selector = '[data-primary-from="' + CSS.escape(fromScene.id) + '"][data-primary-to="' + CSS.escape(toScene.id) + '"]';
+      const curve = makeCurve(layoutFor(fromScene.id),layoutFor(toScene.id));
+      primaryGroup.querySelectorAll(selector).forEach(element => {
+        element.setAttribute('d',element.dataset.edgeRole === 'arrow' ? curve.arrow : curve.path);
+      });
+    });
+    const extraGroup = root.querySelector('[data-extra-edges]');
+    (mapData.connections || []).forEach(connection => {
+      if (connection.fromSceneId !== sceneId && connection.toSceneId !== sceneId) return;
+      const curve = makeCurve(layoutFor(connection.fromSceneId),layoutFor(connection.toSceneId));
+      const selector = '[data-connection-id="' + CSS.escape(connection.id) + '"]';
+      extraGroup.querySelectorAll(selector).forEach(element => {
+        const role = element.dataset.edgeRole;
+        if (role === 'label') {
+          element.setAttribute('x',(curve.start.x + curve.end.x)/2);
+          element.setAttribute('y',(curve.start.y + curve.end.y)/2 - 9);
+        } else {
+          element.setAttribute('d',role === 'arrow' ? curve.arrow : curve.path);
+        }
+      });
+    });
   }
 
   function makeCurve(from,to) {
@@ -750,7 +783,7 @@
       temp.layout[pointerAction.id] = {...(temp.layout[pointerAction.id] || {}),x,y};
       const previous = mapData;
       mapData = temp;
-      drawEdges();
+      updateEdgesForScene(pointerAction.id);
       mapData = previous;
       pointerAction.next = {x,y};
     } else if (pointerAction.type === 'reorder') {
