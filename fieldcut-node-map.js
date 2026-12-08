@@ -534,8 +534,15 @@
       if (related.active && !related.ids.has(scene.id) && !(connectMode && connectSourceId)) classes.push('is-dimmed');
       if (related.ids.has(scene.id)) classes.push('is-related');
       const count = Number(scene.itemsCount) || 0;
+      const previousDisabled = index === 0 ? ' disabled aria-disabled="true"' : '';
+      const nextDisabled = index === scenes.length-1 ? ' disabled aria-disabled="true"' : '';
+      const moveLeftLabel = t('Сдвинуть сцену влево');
+      const moveRightLabel = t('Сдвинуть сцену вправо');
       return '<article class="' + classes.join(' ') + '" data-node-id="' + esc(scene.id) + '" tabindex="0" role="group" aria-label="' + esc(t('СЦЕНА') + ' ' + String(index+1).padStart(2,'0') + ' / ' + (scene.title || '')) + '" style="left:' + layout.x + 'px;top:' + layout.y + 'px;--node-accent:' + color + '">' +
-        '<div class="dmap-node-top"><span class="dmap-node-index">' + esc(t('СЦЕНА')) + ' ' + String(index+1).padStart(2,'0') + '</span><span class="dmap-node-dot"></span><button type="button" class="dmap-node-menu" data-node-menu="' + esc(scene.id) + '" aria-label="' + esc(t('Меню сцены')) + '" title="' + esc(t('Меню сцены')) + '">···</button></div>' +
+        '<div class="dmap-node-top"><span class="dmap-node-index">' + esc(t('СЦЕНА')) + ' ' + String(index+1).padStart(2,'0') + '</span><div class="dmap-node-order">' +
+          '<button type="button" class="dmap-node-order-btn" data-node-order="-1" data-order-scene="' + esc(scene.id) + '" aria-label="' + esc(moveLeftLabel) + '" title="' + esc(moveLeftLabel) + '"' + previousDisabled + '>←</button>' +
+          '<button type="button" class="dmap-node-order-btn" data-node-order="1" data-order-scene="' + esc(scene.id) + '" aria-label="' + esc(moveRightLabel) + '" title="' + esc(moveRightLabel) + '"' + nextDisabled + '>→</button>' +
+        '</div><span class="dmap-node-dot"></span><button type="button" class="dmap-node-menu" data-node-menu="' + esc(scene.id) + '" aria-label="' + esc(t('Меню сцены')) + '" title="' + esc(t('Меню сцены')) + '">···</button></div>' +
         '<input class="dmap-node-title" data-node-title="' + esc(scene.id) + '" value="' + esc(scene.title || '') + '" aria-label="' + esc(t('Название сцены')) + '" maxlength="120">' +
         '<div class="dmap-node-bottom"><span>' + esc(t('КАДРОВ')) + ' / ' + count + '</span><span class="dmap-node-id">' + esc(scene.id.slice(0,8)) + '</span></div>' +
       '</article>';
@@ -728,6 +735,15 @@
 
   function onViewportClick(event) {
     if (Date.now() < ignoreClickUntil) return;
+    const orderButton = event.target.closest('[data-node-order]');
+    if (orderButton) {
+      const sceneId = orderButton.dataset.orderScene;
+      const delta = Number(orderButton.dataset.nodeOrder);
+      if (sceneId && (delta === -1 || delta === 1) && !orderButton.disabled) api.moveScene(sceneId,delta);
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const menuButton = event.target.closest('[data-node-menu]');
     if (menuButton) {
       const rect = menuButton.getBoundingClientRect();
@@ -1124,15 +1140,11 @@
   function showMenu(x,y,target) {
     menu.dataset.sceneId = target.sceneId || '';
     menu.dataset.connectionId = target.connectionId || '';
-    const sceneIndex = target.sceneId ? getScenes().findIndex(scene => scene.id === target.sceneId) : -1;
-    const sceneCount = getScenes().length;
     const items = target.sceneId
       ? [
           ['edit',t('Редактировать сцену')],
           ['color',t('Изменить цвет нода')],
           ['connect',t('Добавить связь')],
-          ['earlier',t('Переместить раньше'),sceneIndex <= 0],
-          ['later',t('Переместить позже'),sceneIndex < 0 || sceneIndex >= sceneCount-1],
           ['delete-scene',t('Удалить сцену')]
         ]
       : [
@@ -1180,9 +1192,7 @@
       updateToolbar();
       renderNodes();
       updateStatus();
-    } else if (action === 'earlier') api.moveScene(sceneId,-1);
-    else if (action === 'later') api.moveScene(sceneId,1);
-    else if (action === 'delete-scene') {
+    } else if (action === 'delete-scene') {
       api.deleteScene(sceneId);
     } else if (action === 'edit-connection') openConnectionDialog(connectionId);
     else if (action === 'change-type') { openConnectionDialog(connectionId); dialog.querySelector('[data-connection-type]').focus(); }
