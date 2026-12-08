@@ -403,7 +403,11 @@
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('resize', onWindowResize);
-    window.addEventListener('fieldcut:scenes-changed', onScenesChanged);
+    if (typeof api.subscribeScenesChanged === 'function') {
+      api.subscribeScenesChanged(onScenesChanged);
+    } else {
+      window.addEventListener('fieldcut:scenes-changed', onScenesChanged);
+    }
     window.addEventListener('fieldcut:scene-title-changed', onSceneTitleChanged);
     window.addEventListener('fieldcut:language-changed', () => {
       hideMenu();

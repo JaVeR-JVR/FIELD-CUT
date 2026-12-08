@@ -294,7 +294,17 @@
 
         function renderScenes(){syncDirectorNodeMapWithScenes();if(!scenes.length){sceneList.innerHTML='<div class="empty"><strong>План пока пустой</strong>Создай сцену, чтобы начать монтаж.</div>';queueHydration();return}let globalOrder=0;sceneList.innerHTML=scenes.map((scene,si)=>{const count=scene.items.length;const cards=scene.items.map((item,ii)=>{globalOrder++;const m=mediaMap.get(item.mediaId);const meta=[m&&m.camera,m&&m.timecode,m&&m.video].filter(Boolean).join(' · ');return `<article class="timeline-card" data-drop-media="${esc(item.mediaId)}" data-scene-id="${esc(scene.id)}"><div class="timeline-thumb" data-open-detail="${esc(item.mediaId)}">${imageHtml(m)}<span class="timeline-order">${String(globalOrder).padStart(3,'0')}</span><button class="drag-handle" data-drag-media="${esc(item.mediaId)}" data-source-scene="${esc(scene.id)}" aria-label="Перетащить кадр">⠿</button></div><div class="timeline-info"><div class="timeline-file" title="${esc((m&&m.filename)||item.mediaId)}">${esc((m&&m.filename)||'Источник отсутствует')}</div><div class="timeline-data">${esc(meta||'Нет метаданных')}</div><textarea class="timeline-note" data-note="${esc(item.mediaId)}" data-note-scene="${esc(scene.id)}" placeholder="Заметка монтажёра…">${esc(item.note||'')}</textarea><div class="timeline-actions"><div><button class="btn small" data-step-media="${esc(item.mediaId)}" data-step="-1" data-step-scene="${esc(scene.id)}" title="Влево">←</button><button class="btn small" data-step-media="${esc(item.mediaId)}" data-step="1" data-step-scene="${esc(scene.id)}" title="Вправо">→</button></div><div><button class="btn small" data-edit-media="${esc(item.mediaId)}" title="Метаданные">✎</button><button class="btn small danger" data-remove-media="${esc(item.mediaId)}" data-remove-scene="${esc(scene.id)}" title="Убрать из плана">×</button></div></div><select class="card-scene-select" data-assign-scene="${esc(item.mediaId)}" data-source-scene="${esc(scene.id)}" aria-label="Перенести кадр в другую сцену"><option value="">Перенести в другую сцену…</option>${scenes.filter(other=>other.id!==scene.id).map(other=>`<option value="${esc(other.id)}">${esc(other.title)}</option>`).join('')}</select></div></article>`}).join('');return `<section class="scene" data-scene-id="${esc(scene.id)}"><header class="scene-head" data-scene-drop="${esc(scene.id)}"><button class="scene-drag" data-drag-scene="${esc(scene.id)}" aria-label="Переместить сцену">⠿</button><span class="scene-index">SCENE ${String(si+1).padStart(2,'0')}</span><input class="scene-title" data-scene-title="${esc(scene.id)}" value="${esc(scene.title)}" aria-label="Название сцены"><span class="scene-count">${count} ${plural(count,'SHOT','SHOTS','SHOTS')}</span><div class="scene-actions"><button class="btn small" data-scene-step="-1" data-step-scene-id="${esc(scene.id)}" title="Сдвинуть сцену влево">←</button><button class="btn small" data-scene-step="1" data-step-scene-id="${esc(scene.id)}" title="Сдвинуть сцену вправо">→</button><button class="btn small danger" data-delete-scene="${esc(scene.id)}" title="Удалить сцену">×</button></div></header><div class="scene-track" data-drop-scene="${esc(scene.id)}">${cards||`<div class="drop-empty">ПЕРЕТАЩИ КАДР СЮДА<br>ИЛИ ДОБАВЬ ИЗ БИБЛИОТЕКИ</div>`}<button class="add-scene-card" data-add-to-scene="${esc(scene.id)}">＋ Выбрать кадры для сцены</button></div></section>`}).join('');queueHydration()}
 
-        function updateCounts(){
+        const sceneChangeListeners = new Set();
+    let sceneRevision = 0;
+    function notifyScenesChanged(reason='update'){
+      const detail={reason,revision:++sceneRevision,scenes:scenes.map(scene=>({id:scene.id,title:scene.title,itemsCount:scene.items.length}))};
+      for(const listener of [...sceneChangeListeners]){
+        try{listener(detail)}catch(error){console.error('FIELD CUT scene-change subscriber failed',error)}
+      }
+      window.dispatchEvent(new CustomEvent('fieldcut:scenes-changed',{detail}));
+    }
+
+    function updateCounts(){
           const n=totalPlanned();
           $('#planCount').textContent=n+' '+(n===1?'SHOT':'SHOTS')+' / '+scenes.length+' '+(scenes.length===1?'SCENE':'SCENES');
           $('#addSelectedBtn').textContent='В план (+'+selected.size+')';
@@ -302,7 +312,7 @@
           const deleteLabel=window.FIELD_CUT_I18N?.t?.('Удалить выбранное')||'Удалить выбранное';
           $('#deleteSelectedBtn').textContent=deleteLabel+' ('+selected.size+')';
           $('#deleteSelectedBtn').disabled=!selected.size;
-          window.dispatchEvent(new CustomEvent('fieldcut:scenes-changed'));
+          notifyScenesChanged('collection-update');
         }
     function updateTargetScenes(){const el=$('#targetScene');const old=el.value;el.innerHTML=scenes.map(s=>`<option value="${esc(s.id)}">${esc(s.title)}</option>`).join('');if(scenes.some(s=>s.id===old))el.value=old;}
     function updateCameraFilter(){const el=$('#cameraFilter');const current=el.value;const cameras=[...new Set([...mediaMap.values()].map(m=>m.camera).filter(Boolean))].sort();el.innerHTML='<option value="all">Все камеры</option>'+cameras.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');if(cameras.includes(current))el.value=current;}
@@ -345,7 +355,7 @@
       updateTargetScenes();
       // Notify the floating director map immediately. The event is synchronous,
       // so its node order and links redraw before this action returns.
-      window.dispatchEvent(new CustomEvent('fieldcut:scenes-changed'));
+      notifyScenesChanged('order');
       scheduleSave();
       return true;
     }
@@ -481,6 +491,11 @@
     window.FIELD_CUT_API = {
       importImages: importFiles,
       getScenes: () => scenes.map(s=>({id:s.id,title:s.title,itemsCount:s.items.length})),
+      subscribeScenesChanged: listener => {
+        if(typeof listener!=='function')return ()=>{};
+        sceneChangeListeners.add(listener);
+        return ()=>sceneChangeListeners.delete(listener);
+      },
       getDirectorNodeMap: () => JSON.parse(JSON.stringify(directorNodeMap)),
       setDirectorNodeMap: value => { directorNodeMap=normalizeDirectorNodeMap(value,scenes); scheduleSave(); return JSON.parse(JSON.stringify(directorNodeMap)); },
       createScene: () => addScene(),
@@ -510,6 +525,6 @@
   <link rel="stylesheet" href="fieldcut-node-map.css?v=5">
   <script src="fieldcut-i18n.js?v=3"></script>
   <script src="fieldcut-media.js?v=4"></script>
-  <script src="fieldcut-node-map.js?v=5"></script>
+  <script src="fieldcut-node-map.js?v=6"></script>
 </body>
 </html>
