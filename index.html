@@ -498,13 +498,14 @@
 
     window.FIELD_CUT_API = {
       importImages: importFiles,
-      getScenes: () => scenes.map(s=>({id:s.id,title:s.title,itemsCount:s.items.length})),
+      getScenes: () => scenes.map(s=>({id:s.id,title:s.title,itemsCount:s.items.length,shots:s.items.map(item=>{const media=mediaMap.get(item.mediaId)||{};return {mediaId:item.mediaId,filename:media.filename||media.originalFilename||'SOURCE NOT FOUND',camera:media.camera||'',timecode:media.timecode||'',video:media.video||'',note:item.note||''}})})),
       subscribeScenesChanged: listener => {
         if(typeof listener!=='function')return ()=>{};
         sceneChangeListeners.add(listener);
         return ()=>sceneChangeListeners.delete(listener);
       },
       getDirectorNodeMap: () => JSON.parse(JSON.stringify(directorNodeMap)),
+      openMediaDetail: (mediaId,sceneId=null) => openDetail(mediaId,sceneId),
       setDirectorNodeMap: value => { directorNodeMap=normalizeDirectorNodeMap(value,scenes); scheduleSave(); return JSON.parse(JSON.stringify(directorNodeMap)); },
       createScene: () => addScene(),
       renameScene: (id,title) => { const scene=getScene(id); if(!scene)return false; scene.title=String(title||'').slice(0,120); updateTargetScenes(); const timelineTitle=$$('[data-scene-title]',sceneList).find(input=>input.dataset.sceneTitle===id); if(timelineTitle&&timelineTitle!==document.activeElement)timelineTitle.value=scene.title; scheduleSave(); window.dispatchEvent(new CustomEvent('fieldcut:scene-title-changed',{detail:{id:scene.id,title:scene.title}})); return true; },
