@@ -196,60 +196,56 @@
       });
     }
     function normalizeDirectorNodeMap(source, sceneList) {
-      const input = source && typeof source === 'object' ? source : {};
-      const rawLayout = input.layout && typeof input.layout === 'object' ? input.layout : {};
-      const sceneIds = new Set(sceneList.map(scene => scene.id));
-      const hasOwn = (object,key) => Object.prototype.hasOwnProperty.call(object,key);
-      const maxNodeCoordinate = 10000000;
-      const layout = Object.create(null);
-      let nextMissingX = null;
-      sceneList.forEach(scene => {
-        const item = hasOwn(rawLayout,scene.id) && rawLayout[scene.id] && typeof rawLayout[scene.id] === 'object' ? rawLayout[scene.id] : {};
-        const x = Number(item.x);
-        if (Number.isFinite(x) && x >= 0 && x <= maxNodeCoordinate) nextMissingX = Math.max(nextMissingX == null ? 0 : nextMissingX,x);
+      const input=source&&typeof source==='object'?source:{};
+      const rawLayout=input.layout&&typeof input.layout==='object'?input.layout:{};
+      const sceneIds=new Set(sceneList.map(scene=>scene.id));
+      const usedNodeIds=new Set(sceneIds);
+      const groups=(Array.isArray(input.groups)?input.groups:[]).map(sourceGroup=>{
+        const group=sourceGroup&&typeof sourceGroup==='object'?{...sourceGroup}:{};
+        let id=typeof group.id==='string'?group.id.trim():'';
+        if(!id||usedNodeIds.has(id)){do{id=uuid();}while(!id||usedNodeIds.has(id));}
+        usedNodeIds.add(id);
+        return {id,title:String(group.title||group.name||'Новая группа').trim().slice(0,120)||'Новая группа'};
       });
-      if (nextMissingX != null) nextMissingX += 292;
-      sceneList.forEach((scene,index) => {
-        const previous = hasOwn(rawLayout,scene.id) && rawLayout[scene.id] && typeof rawLayout[scene.id] === 'object' ? rawLayout[scene.id] : {};
-        const x = Number(previous.x), y = Number(previous.y);
-        const hasX = Number.isFinite(x) && x >= 0 && x <= maxNodeCoordinate;
-        const hasY = Number.isFinite(y) && y >= 0 && y <= maxNodeCoordinate;
-        const fallbackX = nextMissingX == null ? 72 + index*292 : nextMissingX;
-        layout[scene.id] = {
-          ...previous,
-          x:hasX ? x : fallbackX,
-          y:hasY ? y : 100,
-          color:validNodeColor(previous.color)
-        };
-        if (!hasX && nextMissingX != null) nextMissingX += 292;
+      const groupIds=new Set(groups.map(group=>group.id));
+      const nodeIds=[...sceneIds,...groupIds];
+      const rawParents=input.parents&&typeof input.parents==='object'?input.parents:{};
+      const parents=Object.create(null);
+      nodeIds.forEach(id=>{const parent=typeof rawParents[id]==='string'?rawParents[id]:'';parents[id]=groupIds.has(parent)&&parent!==id?parent:null;});
+      nodeIds.forEach(id=>{let cursor=parents[id];const visited=new Set([id]);while(cursor){if(visited.has(cursor)){parents[id]=null;break;}visited.add(cursor);cursor=parents[cursor]||null;}});
+      const rawOrder=input.orderByParent&&typeof input.orderByParent==='object'?input.orderByParent:{};
+      const orderByParent=Object.create(null);
+      const parentIds=[null,...groups.map(group=>group.id)];
+      parentIds.forEach(parentId=>{
+        const key=parentId||'$root',children=nodeIds.filter(id=>parents[id]===parentId),valid=[],seen=new Set();
+        (Array.isArray(rawOrder[key])?rawOrder[key]:[]).forEach(id=>{if(children.includes(id)&&!seen.has(id)){valid.push(id);seen.add(id);}});
+        [...sceneList.map(scene=>scene.id),...groups.map(group=>group.id)].forEach(id=>{if(children.includes(id)&&!seen.has(id)){valid.push(id);seen.add(id);}});
+        orderByParent[key]=valid;
       });
-      const usedConnectionIds = new Set();
-      const usedConnectionKeys = new Set();
-      const connections = (Array.isArray(input.connections) ? input.connections : []).map(record => {
-        if (!record || typeof record !== 'object') return null;
-        const fromSceneId = String(record.fromSceneId || '');
-        const toSceneId = String(record.toSceneId || '');
-        if (!sceneIds.has(fromSceneId) || !sceneIds.has(toSceneId) || fromSceneId === toSceneId) return null;
-        const type = String(record.type || 'general');
-        const directed = !!record.directed;
-        const label = String(record.label || '').slice(0,120);
-        const color = validNodeColor(record.color);
-        const pair = directed ? [fromSceneId,toSceneId] : [fromSceneId,toSceneId].sort();
-        const fingerprint = JSON.stringify([pair,type,directed,label,color]);
-        if (usedConnectionKeys.has(fingerprint)) return null;
-        usedConnectionKeys.add(fingerprint);
-        let id = typeof record.id === 'string' ? record.id.trim() : '';
-        if (!id || usedConnectionIds.has(id)) { do { id = uuid(); } while (!id || usedConnectionIds.has(id)); }
+      const max=10000000,layout=Object.create(null);
+      parentIds.forEach(parentId=>{
+        const key=parentId||'$root';
+        orderByParent[key].forEach((id,index)=>{
+          const previous=rawLayout[id]&&typeof rawLayout[id]==='object'?rawLayout[id]:{};
+          const x=Number(previous.x),y=Number(previous.y),hasX=Number.isFinite(x)&&x>=0&&x<=max,hasY=Number.isFinite(y)&&y>=0&&y<=max;
+          layout[id]={...previous,x:hasX?x:72+index*320,y:hasY?y:74,color:validNodeColor(previous.color)};
+        });
+      });
+      const usedConnectionIds=new Set(),usedConnectionKeys=new Set();
+      const connections=(Array.isArray(input.connections)?input.connections:[]).map(record=>{
+        if(!record||typeof record!=='object')return null;
+        const fromSceneId=String(record.fromSceneId||''),toSceneId=String(record.toSceneId||'');
+        if(!usedNodeIds.has(fromSceneId)||!usedNodeIds.has(toSceneId)||fromSceneId===toSceneId)return null;
+        const type=String(record.type||'general'),directed=!!record.directed,label=String(record.label||'').slice(0,120),color=validNodeColor(record.color);
+        const pair=directed?[fromSceneId,toSceneId]:[fromSceneId,toSceneId].sort(),fingerprint=JSON.stringify([pair,type,directed,label,color]);
+        if(usedConnectionKeys.has(fingerprint))return null;usedConnectionKeys.add(fingerprint);
+        let id=typeof record.id==='string'?record.id.trim():'';
+        if(!id||usedConnectionIds.has(id)){do{id=uuid();}while(!id||usedConnectionIds.has(id));}
         usedConnectionIds.add(id);
         return {...record,id,fromSceneId,toSceneId,type,directed,label,color};
       }).filter(Boolean);
-      const version = Number(input.schemaVersion);
-      return {
-        ...input,
-        schemaVersion:Number.isFinite(version) && version > 0 ? Math.max(1,Math.floor(version)) : 1,
-        layout,
-        connections
-      };
+      const version=Number(input.schemaVersion);
+      return {...input,schemaVersion:Number.isFinite(version)&&version>0?Math.max(2,Math.floor(version)):2,layout,groups,parents,orderByParent,connections};
     }
     function syncDirectorNodeMapWithScenes() {
       directorNodeMap = normalizeDirectorNodeMap(directorNodeMap,scenes);
@@ -329,7 +325,7 @@
     function removeFromScene(mediaId,sceneId){const scene=getScene(sceneId);if(!scene)return;const i=scene.items.findIndex(x=>x.mediaId===mediaId);if(i>=0){scene.items.splice(i,1);renderScenes();renderLibrary();updateCounts();scheduleSave()}}
     function stepMedia(mediaId,sceneId,delta){const scene=getScene(sceneId);if(!scene)return;const i=scene.items.findIndex(x=>x.mediaId===mediaId);const j=i+delta;if(i<0||j<0||j>=scene.items.length)return;[scene.items[i],scene.items[j]]=[scene.items[j],scene.items[i]];renderScenes();scheduleSave()}
     function moveMedia(mediaId,sourceSceneId,targetSceneId,beforeMediaId=null){const src=getScene(sourceSceneId);const dst=getScene(targetSceneId);if(!src||!dst)return;const from=src.items.findIndex(x=>x.mediaId===mediaId);if(from<0)return;const [item]=src.items.splice(from,1);let to=beforeMediaId?dst.items.findIndex(x=>x.mediaId===beforeMediaId):-1;if(to<0)to=dst.items.length;dst.items.splice(to,0,item);renderScenes();renderLibrary();updateCounts();scheduleSave()}
-    function addScene(){const s=createScene(`Сцена ${String(scenes.length+1).padStart(2,'0')}`);scenes.push(s);renderScenes();updateTargetScenes();$('#targetScene').value=s.id;updateCounts();scheduleSave();toast('Новая сцена добавлена');return s.id}
+    function addScene(parentGroupId=null){const parent=parentGroupId&&directorNodeMap.groups?.some(group=>group.id===parentGroupId)?parentGroupId:null;const s=createScene(`Сцена ${String(scenes.length+1).padStart(2,'0')}`);scenes.push(s);const next=JSON.parse(JSON.stringify(directorNodeMap||{schemaVersion:2,layout:{},groups:[],parents:{},orderByParent:{},connections:[]}));next.parents=next.parents||{};next.orderByParent=next.orderByParent||{};const key=parent||'$root';next.parents[s.id]=parent;next.orderByParent[key]=Array.isArray(next.orderByParent[key])?next.orderByParent[key]:[];next.orderByParent[key].push(s.id);const index=next.orderByParent[key].length-1;next.layout=next.layout||{};next.layout[s.id]={x:72+index*320,y:74,color:null};directorNodeMap=normalizeDirectorNodeMap(next,scenes);renderScenes();updateTargetScenes();$('#targetScene').value=s.id;updateCounts();scheduleSave();toast('Новая сцена добавлена');return s.id}
     function commitSceneOrder(nextScenes){
       if(!Array.isArray(nextScenes)||nextScenes.length!==scenes.length)return false;
       const previousOrder=scenes.slice();
@@ -381,10 +377,19 @@
       next.splice(insert,0,moved);
       return commitSceneOrder(next);
     }
-    function setSceneOrder(sceneIds){
+    function setSceneOrder(sceneIds,parentGroupId){
+      if(arguments.length>1){
+        if(!Array.isArray(sceneIds))return false;
+        const belongs=scene=>((directorNodeMap.parents||{})[scene.id]||null)===(parentGroupId||null),current=scenes.filter(belongs);
+        if(sceneIds.length!==current.length)return false;
+        const byId=new Map(current.map(scene=>[scene.id,scene])),unique=new Set(sceneIds);
+        if(unique.size!==current.length||sceneIds.some(id=>!byId.has(id)))return false;
+        const ordered=sceneIds.map(id=>byId.get(id));if(current.every((scene,index)=>scene.id===ordered[index].id))return false;
+        let index=0;scenes=scenes.map(scene=>belongs(scene)?ordered[index++]:scene);
+        renderScenes();updateTargetScenes();notifyScenesChanged('order');scheduleSave();return true;
+      }
       if(!Array.isArray(sceneIds)||sceneIds.length!==scenes.length)return false;
-      const byId=new Map(scenes.map(scene=>[scene.id,scene]));
-      const unique=new Set(sceneIds);
+      const byId=new Map(scenes.map(scene=>[scene.id,scene])),unique=new Set(sceneIds);
       if(unique.size!==scenes.length||sceneIds.some(id=>!byId.has(id)))return false;
       return commitSceneOrder(sceneIds.map(id=>byId.get(id)));
     }
@@ -493,7 +498,7 @@
     $('#addFilesBtn').addEventListener('click',()=>{photoInputMode='add';$('#photoInput').click()});$('#addFolderBtn').addEventListener('click',()=>chooseFolder('add'));$('#photoInput').addEventListener('change',e=>{if(photoInputMode==='relink')relinkFiles(e.target.files);else if(window.FIELD_CUT_MEDIA)window.FIELD_CUT_MEDIA.handleFiles(e.target.files);else importFiles(e.target.files);e.target.value=''});$('#folderInput').addEventListener('change',e=>{const files=[...e.target.files];if(folderInputMode==='relink'){relinkFiles(files)}else if(files.length){let folderName=(files[0].webkitRelativePath||files[0].relativePath||'').split('/')[0]||'Импортированная папка';const existing=new Set((window.FIELD_CUT_API?.getFolders?.()||[]).map(f=>f.name.toLowerCase()));const base=folderName;let suffix=2;while(existing.has(folderName.toLowerCase()))folderName=base+' ('+(suffix++)+')';try{window.FIELD_CUT_API?.createFolder?.(folderName);if(window.FIELD_CUT_MEDIA)window.FIELD_CUT_MEDIA.handleFiles(files);else importFiles(files);toast('Создана папка проекта: '+folderName)}catch(error){toast('Не удалось создать папку: '+error.message)}}e.target.value=''});
     $('#importProjectBtn').addEventListener('click',()=>$('#projectInput').click());$('#projectInput').addEventListener('change',e=>{if(e.target.files[0])importProject(e.target.files[0]);e.target.value=''});
     $('#relinkBtn').addEventListener('click',()=>chooseFolder('relink'));$('#relinkFilesBtn').addEventListener('click',()=>{photoInputMode='relink';$('#photoInput').click()});$('#addSelectedBtn').addEventListener('click',addSelectedToScene);$('#deleteSelectedBtn').addEventListener('click',deleteSelectedMedia);$('#selectModeBtn').addEventListener('click',setSelectMode);$('#addSceneBtn').addEventListener('click',addScene);$('#clearPlanBtn').addEventListener('click',()=>{if(!confirm(window.FIELD_CUT_I18N?.t?.('Убрать все кадры из монтажного плана? Фотографии останутся в библиотеке.')||'Убрать все кадры из монтажного плана? Фотографии останутся в библиотеке.'))return;scenes.forEach(s=>s.items=[]);renderAll();scheduleSave()});
-    $('#searchInput').addEventListener('input',()=>{libraryPage=1;renderLibrary()});$('#cameraFilter').addEventListener('change',()=>{libraryPage=1;renderLibrary()});$('#projectName').addEventListener('input',e=>{projectName=e.target.value||'FIELD CUT';scheduleSave()});$('#targetScene').addEventListener('change',()=>{});
+    $('#searchInput').addEventListener('input',()=>{libraryPage=1;renderLibrary()});$('#cameraFilter').addEventListener('change',()=>{libraryPage=1;renderLibrary()});$('#projectName').addEventListener('input',e=>{projectName=e.target.value||'FIELD CUT';scheduleSave();window.dispatchEvent(new CustomEvent('fieldcut:project-title-changed',{detail:{title:projectName}}))});$('#targetScene').addEventListener('change',()=>{});
     $('#saveAsBtn').addEventListener('click',()=>exportDialog.showModal());$('#clearProjectBtn').addEventListener('click',()=>$('#clearProjectDialog').showModal());$('#clearProjectDialog').addEventListener('click',e=>{if(e.target===e.currentTarget) e.currentTarget.close()});document.addEventListener('click',e=>{if(e.target.closest('[data-close-clear]'))$('#clearProjectDialog').close()});$('#confirmClearProjectBtn').addEventListener('click',async()=>{const button=$('#confirmClearProjectBtn');button.disabled=true;try{await clearProject();$('#clearProjectDialog').close()}catch(error){console.error(error);toast('Не удалось очистить проект: '+error.message)}finally{button.disabled=false}});$('#closeDetailBtn').addEventListener('click',()=>detailDialog.close());detailDialog.addEventListener('close',()=>queueHydration());$('#detailBody').addEventListener('click',e=>{if(e.target.id==='saveDetailBtn')saveDetail();if(e.target.id==='closeDetailCancel')detailDialog.close()});$('#downloadHelperBtn').addEventListener('click',()=>{const a=document.createElement('a');a.href='fieldcut-restore.py';a.download='fieldcut-restore.py';a.click()});$('#exportRestoreBtn').addEventListener('click',()=>{const a=document.createElement('a');a.href='fieldcut-restore.py';a.download='fieldcut-restore.py';a.click();toast('Скрипт восстановления скачивается')});
 
     window.FIELD_CUT_API = {
@@ -505,9 +510,10 @@
         return ()=>sceneChangeListeners.delete(listener);
       },
       getDirectorNodeMap: () => JSON.parse(JSON.stringify(directorNodeMap)),
+      getProjectName: () => projectName,
       openMediaDetail: (mediaId,sceneId=null) => openDetail(mediaId,sceneId),
       setDirectorNodeMap: value => { directorNodeMap=normalizeDirectorNodeMap(value,scenes); scheduleSave(); return JSON.parse(JSON.stringify(directorNodeMap)); },
-      createScene: () => addScene(),
+      createScene: (parentGroupId=null) => addScene(parentGroupId),
       renameScene: (id,title) => { const scene=getScene(id); if(!scene)return false; scene.title=String(title||'').slice(0,120); updateTargetScenes(); const timelineTitle=$$('[data-scene-title]',sceneList).find(input=>input.dataset.sceneTitle===id); if(timelineTitle&&timelineTitle!==document.activeElement)timelineTitle.value=scene.title; scheduleSave(); window.dispatchEvent(new CustomEvent('fieldcut:scene-title-changed',{detail:{id:scene.id,title:scene.title}})); return true; },
       deleteScene: id => deleteScene(id),
       moveScene: (id,delta) => moveScene(id,delta),
@@ -532,9 +538,9 @@
   })();
   </script>
   <link rel="stylesheet" href="fieldcut-media.css?v=5">
-  <link rel="stylesheet" href="fieldcut-node-map.css?v=11">
+  <link rel="stylesheet" href="fieldcut-node-map.css?v=12">
   <script src="fieldcut-i18n.js?v=4"></script>
   <script src="fieldcut-media.js?v=4"></script>
-  <script src="fieldcut-node-map.js?v=17"></script>
+  <script src="fieldcut-node-map.js?v=18"></script>
 </body>
 </html>
