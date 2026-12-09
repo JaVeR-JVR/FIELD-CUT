@@ -1423,6 +1423,46 @@
     }
   }
 
+  function findSceneAtWorldPoint(worldX,worldY,excludeId,scenes) {
+    if (d3NodeIndex && typeof d3NodeIndex.visit === 'function') {
+      const minX = worldX-NODE_W/2;
+      const maxX = worldX+NODE_W/2;
+      const minY = worldY-NODE_H/2;
+      const maxY = worldY+NODE_H/2;
+      let target = null;
+      let targetIndex = -1;
+      const indexById = new Map(scenes.map((scene,index) => [scene.id,index]));
+      d3NodeIndex.visit((quadrant,x0,y0,x1,y1) => {
+        if (x0 > maxX || x1 < minX || y0 > maxY || y1 < minY) return true;
+        if (!quadrant.length) {
+          for (let leaf=quadrant; leaf; leaf=leaf.next) {
+            const point = leaf.data;
+            if (!point || point.id === excludeId) continue;
+            if (worldX < point.x-NODE_W/2 || worldX > point.x+NODE_W/2 ||
+                worldY < point.y-NODE_H/2 || worldY > point.y+NODE_H/2) continue;
+            const index = indexById.get(point.id);
+            if (index != null && index > targetIndex) {
+              target = point.id;
+              targetIndex = index;
+            }
+          }
+        }
+        return false;
+      });
+      return target ? getScene(target) : null;
+    }
+
+    // Native fallback uses the same exact rectangle semantics when D3 is unavailable.
+    for (let index=scenes.length-1; index>=0; index--) {
+      const scene = scenes[index];
+      if (scene.id === excludeId) continue;
+      const point = layoutFor(scene.id);
+      if (worldX >= point.x && worldX <= point.x+NODE_W &&
+          worldY >= point.y && worldY <= point.y+NODE_H) return scene;
+    }
+    return null;
+  }
+
   function reorderAtPointer(event) {
     const action = pointerAction;
     const viewportRect = viewport.getBoundingClientRect();
@@ -1430,32 +1470,7 @@
     const worldX = (event.clientX-viewportRect.left-ui.view.x)/zoom;
     const worldY = (event.clientY-viewportRect.top-ui.view.y)/zoom;
     const scenes = getScenes();
-    let target = null;
-
-    // D3 Quadtree narrows the target lookup to the nearest scene centre.
-    // The rectangle check retains the exact drop-zone semantics of the native path.
-    if (d3NodeIndex) {
-      const nearest = d3NodeIndex.find(worldX,worldY);
-      if (nearest && nearest.id !== action.id) {
-        const point = layoutFor(nearest.id);
-        if (worldX >= point.x && worldX <= point.x+NODE_W && worldY >= point.y && worldY <= point.y+NODE_H) {
-          target = scenes.find(scene => scene.id === nearest.id) || null;
-        }
-      }
-    }
-
-    // Preserve robust hit-testing when cards have been manually positioned very close together.
-    if (!target) {
-      for (let index=scenes.length-1; index>=0; index--) {
-        const scene = scenes[index];
-        if (scene.id === action.id) continue;
-        const point = layoutFor(scene.id);
-        if (worldX >= point.x && worldX <= point.x+NODE_W && worldY >= point.y && worldY <= point.y+NODE_H) {
-          target = scene;
-          break;
-        }
-      }
-    }
+    const target = findSceneAtWorldPoint(worldX,worldY,action.id,scenes);
     if (!target) return;
 
     const midpoint = layoutFor(target.id).x + NODE_W/2;
