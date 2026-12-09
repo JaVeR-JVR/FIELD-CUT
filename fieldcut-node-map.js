@@ -874,9 +874,10 @@
           candidates.add(rect.left-12);
           candidates.add(rect.right+12);
         });
-        // A handful of nearby alternatives are useful when a card touches the
-        // source stub but does not block the full vertical corridor.
-        for (let distance=32; distance<=Math.max(160,bounds.maxX-bounds.minX); distance+=32) {
+        candidates.add(bounds.minX-16);
+        candidates.add(bounds.maxX+16);
+        // Keep the search bounded even when nodes were moved far apart.
+        for (let distance=32; distance<=320; distance+=32) {
           candidates.add(start.x-distance);
           candidates.add(start.x+distance);
         }
