@@ -74,7 +74,8 @@
       top:16,
       width:1080,
       height:620,
-      view:{x:90,y:150,zoom:0.82}
+      view:{x:90,y:150,zoom:0.82},
+      viewFitVersion:0
     };
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
@@ -90,7 +91,8 @@
           x:Number.isFinite(saved.view && saved.view.x) ? saved.view.x : fallback.view.x,
           y:Number.isFinite(saved.view && saved.view.y) ? saved.view.y : fallback.view.y,
           zoom:Number.isFinite(saved.view && saved.view.zoom) ? saved.view.zoom : fallback.view.zoom
-        }
+        },
+        viewFitVersion:Number.isFinite(saved.viewFitVersion) ? saved.viewFitVersion : 0
       };
     } catch (_) {
       return fallback;
@@ -332,14 +334,20 @@
     restoreTab.hidden = !ui.collapsed;
     applyView();
     bindEvents();
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(() => {
+        if (root && !root.hidden) scheduleFitToView();
+      });
+      observer.observe(viewport);
+    }
     updateToolbar();
     render();
   }
 
   function bindEvents() {
     root.addEventListener('click', onToolbarClick);
-    restoreTab.addEventListener('click', () => { setCollapsed(false); bringToFront(); render(); });
-    if (launchButton) launchButton.addEventListener('click', () => { setCollapsed(false); bringToFront(); render(); });
+    restoreTab.addEventListener('click', () => { setCollapsed(false); bringToFront(); render(); fitInitialViewIfNeeded(); });
+    if (launchButton) launchButton.addEventListener('click', () => { setCollapsed(false); bringToFront(); render(); fitInitialViewIfNeeded(); });
 
     const head = root.querySelector('[data-window-drag]');
     head.addEventListener('pointerdown', event => {
@@ -471,7 +479,7 @@
     if (action === 'collapse') setCollapsed(true);
     else if (action === 'add-scene') {
       const createdId = api.createScene();
-      if (createdId) focusScene(createdId);
+      if (createdId) scheduleFitToView();
       setStatus(t('Новая сцена добавлена.'));
     } else if (action === 'connect') {
       if (connectMode) cancelConnectionMode();
@@ -487,25 +495,27 @@
       showConnections = !showConnections;
       updateToolbar();
       drawEdges();
+      scheduleFitToView();
     } else if (action === 'clear-selection') clearSelection();
     else if (action === 'fit') fitToView();
     else if (action === 'zoom-in') zoomAt(root.querySelector('[data-map-viewport]').clientWidth/2, root.querySelector('[data-map-viewport]').clientHeight/2, 1.18);
     else if (action === 'zoom-out') zoomAt(root.querySelector('[data-map-viewport]').clientWidth/2, root.querySelector('[data-map-viewport]').clientHeight/2, 1/1.18);
-    else if (action === 'reset') {
-      ui.view = {x:90,y:150,zoom:0.82};
-      applyView();
-      saveUIState();
-    }
+    else if (action === 'reset') fitToView();
   }
 
   function onScenesChanged() {
     if (!root) return;
+    const signature = getSceneSignature();
+    const structureChanged = lastSceneSignature !== null && signature !== lastSceneSignature;
+    lastSceneSignature = signature;
     mapData = api.getDirectorNodeMap();
     if (pinnedSceneId && !getScene(pinnedSceneId)) pinnedSceneId = null;
     if (hoveredSceneId && !getScene(hoveredSceneId)) hoveredSceneId = null;
     if (connectSourceId && !getScene(connectSourceId)) cancelConnectionMode();
     if (selectedConnectionId && !(mapData.connections || []).some(connection => connection.id === selectedConnectionId)) selectedConnectionId = null;
     render();
+    if (structureChanged) scheduleFitToView();
+    else fitInitialViewIfNeeded();
   }
 
   function render() {
@@ -581,90 +591,242 @@
     }
   }
 
-  const EDGE_LANE_GAP = 36;
-  const EDGE_LANE_CLEARANCE = 34;
+  const EDGE_LANE_GAP = 34;
+  const EDGE_LANE_CLEARANCE = 38;
+  const EDGE_TRACK_GAP = 14;
+  const EDGE_PORT_INSET = 16;
+  const EDGE_NODE_CLEARANCE = 10;
+  const EDGE_ESCAPE = 18;
+  const EDGE_ROUTE_MARGIN = 64;
+  let fitFrame = 0;
+  let lastSceneSignature = null;
+  let needsInitialFit = (ui.viewFitVersion || 0) < 2;
 
   function getConnectionLanePlan(scenes) {
     const indexById = new Map(scenes.map((scene,index) => [scene.id,index]));
     const layouts = scenes.map(scene => layoutFor(scene.id));
     const minTop = layouts.reduce((value,point) => Math.min(value,point.y),Infinity);
     const maxBottom = layouts.reduce((value,point) => Math.max(value,point.y + NODE_H),-Infinity);
-    const byId = new Map();
-    let backwardCount = 0;
-    let forwardCount = 0;
+    const edges = [];
+
+    for (let index=0; index<scenes.length-1; index++) {
+      edges.push({
+        key:'primary:' + index,
+        primary:true,
+        primaryIndex:index,
+        fromSceneId:scenes[index].id,
+        toSceneId:scenes[index+1].id,
+        fromIndex:index,
+        toIndex:index+1,
+        side:'bottom'
+      });
+    }
 
     if (showConnections) {
       (mapData.connections || []).forEach(connection => {
         if (!indexById.has(connection.fromSceneId) || !indexById.has(connection.toSceneId)) return;
         const fromIndex = indexById.get(connection.fromSceneId);
         const toIndex = indexById.get(connection.toSceneId);
-        const backward = toIndex < fromIndex;
-        const side = backward ? 'top' : 'bottom';
-        const lane = backward ? backwardCount++ : forwardCount++;
-        const y = backward
-          ? minTop - EDGE_LANE_CLEARANCE - lane * EDGE_LANE_GAP
-          : maxBottom + EDGE_LANE_CLEARANCE + lane * EDGE_LANE_GAP;
-        byId.set(connection.id,{side,lane,y});
+        edges.push({
+          key:'connection:' + connection.id,
+          connectionId:connection.id,
+          primary:false,
+          fromSceneId:connection.fromSceneId,
+          toSceneId:connection.toSceneId,
+          fromIndex,
+          toIndex,
+          side:toIndex < fromIndex ? 'top' : 'bottom',
+          connection
+        });
       });
     }
 
+    const endpointGroups = new Map();
+    edges.forEach(edge => {
+      const startKey = edge.fromSceneId + '\u0000' + edge.side;
+      const endKey = edge.toSceneId + '\u0000' + edge.side;
+      if (!endpointGroups.has(startKey)) endpointGroups.set(startKey,[]);
+      if (!endpointGroups.has(endKey)) endpointGroups.set(endKey,[]);
+      endpointGroups.get(startKey).push({edge,role:'from',otherIndex:edge.toIndex});
+      endpointGroups.get(endKey).push({edge,role:'to',otherIndex:edge.fromIndex});
+    });
+
+    endpointGroups.forEach((endpoints,key) => {
+      const separator = key.lastIndexOf('\u0000');
+      const sceneId = key.slice(0,separator);
+      const side = key.slice(separator+1);
+      const layout = layoutFor(sceneId);
+      endpoints.sort((a,b) =>
+        a.otherIndex-b.otherIndex ||
+        a.edge.key.localeCompare(b.edge.key) ||
+        a.role.localeCompare(b.role)
+      );
+      const count = endpoints.length;
+      endpoints.forEach((endpoint,index) => {
+        const offset = count === 1
+          ? NODE_W/2
+          : EDGE_PORT_INSET + index*(NODE_W-EDGE_PORT_INSET*2)/(count-1);
+        endpoint.edge[endpoint.role + 'Point'] = {
+          x:layout.x + offset,
+          y:layout.y + (side === 'top' ? 0 : NODE_H)
+        };
+      });
+    });
+
+    const laneEnds = {top:[],bottom:[]};
+    ['top','bottom'].forEach(side => {
+      const sideEdges = edges.filter(edge => edge.side === side).sort((a,b) =>
+        Math.min(a.fromPoint.x,a.toPoint.x)-Math.min(b.fromPoint.x,b.toPoint.x) ||
+        Math.max(a.fromPoint.x,a.toPoint.x)-Math.max(b.fromPoint.x,b.toPoint.x) ||
+        a.key.localeCompare(b.key)
+      );
+      sideEdges.forEach(edge => {
+        const startX = Math.min(edge.fromPoint.x,edge.toPoint.x);
+        const endX = Math.max(edge.fromPoint.x,edge.toPoint.x);
+        let lane = 0;
+        while (lane < laneEnds[side].length && startX <= laneEnds[side][lane] + EDGE_TRACK_GAP) lane++;
+        if (lane === laneEnds[side].length) laneEnds[side].push(endX);
+        else laneEnds[side][lane] = endX;
+        edge.lane = lane;
+        edge.laneY = side === 'top'
+          ? minTop - EDGE_LANE_CLEARANCE - lane*EDGE_LANE_GAP
+          : maxBottom + EDGE_LANE_CLEARANCE + lane*EDGE_LANE_GAP;
+      });
+    });
+
+    const byId = new Map();
+    const primaryByIndex = new Map();
+    edges.forEach(edge => {
+      if (edge.primary) primaryByIndex.set(edge.primaryIndex,edge);
+      else byId.set(edge.connectionId,edge);
+    });
+
     return {
+      edges,
       byId,
-      backwardCount,
-      forwardCount,
+      primaryByIndex,
+      backwardCount:laneEnds.top.length,
+      forwardCount:laneEnds.bottom.length,
       minTop:Number.isFinite(minTop) ? minTop : 0,
       maxBottom:Number.isFinite(maxBottom) ? maxBottom : 0
+    };
+  }
+
+  function getMapBounds(scenes,lanePlan) {
+    if (!scenes.length) return {minX:-EDGE_ROUTE_MARGIN,maxX:1600,minY:-EDGE_ROUTE_MARGIN,maxY:900};
+    const layouts = scenes.map(scene => layoutFor(scene.id));
+    const minNodeX = layouts.reduce((value,point) => Math.min(value,point.x),Infinity);
+    const maxNodeX = layouts.reduce((value,point) => Math.max(value,point.x + NODE_W),-Infinity);
+    const minNodeY = layouts.reduce((value,point) => Math.min(value,point.y),Infinity);
+    const maxNodeY = layouts.reduce((value,point) => Math.max(value,point.y + NODE_H),-Infinity);
+    const topLaneY = lanePlan.backwardCount
+      ? lanePlan.minTop - EDGE_LANE_CLEARANCE - (lanePlan.backwardCount-1)*EDGE_LANE_GAP
+      : minNodeY;
+    const bottomLaneY = lanePlan.forwardCount
+      ? lanePlan.maxBottom + EDGE_LANE_CLEARANCE + (lanePlan.forwardCount-1)*EDGE_LANE_GAP
+      : maxNodeY;
+    return {
+      minX:minNodeX-EDGE_ROUTE_MARGIN,
+      maxX:maxNodeX+EDGE_ROUTE_MARGIN,
+      minY:Math.min(minNodeY,topLaneY)-EDGE_ROUTE_MARGIN,
+      maxY:Math.max(maxNodeY,bottomLaneY)+EDGE_ROUTE_MARGIN
     };
   }
 
   function drawEdges() {
     if (!svgLayer || !world) return;
     const scenes = getScenes();
-    const positions = scenes.map(scene => ({id:scene.id,center:getNodeCenter(scene.id),layout:layoutFor(scene.id)}));
     const lanePlan = getConnectionLanePlan(scenes);
-    const maxX = positions.reduce((max,item) => Math.max(max,item.layout.x + NODE_W + 500),1600);
-    const maxNodeBottom = positions.reduce((max,item) => Math.max(max,item.layout.y + NODE_H + 400),900);
-    const maxLaneBottom = lanePlan.forwardCount
-      ? lanePlan.maxBottom + EDGE_LANE_CLEARANCE + (lanePlan.forwardCount-1)*EDGE_LANE_GAP + 220
-      : 900;
-    const maxY = Math.max(maxNodeBottom,maxLaneBottom);
-    world.style.width = maxX + 'px';
-    world.style.height = maxY + 'px';
-    svgLayer.setAttribute('width', maxX);
-    svgLayer.setAttribute('height', maxY);
-    svgLayer.setAttribute('viewBox', '0 0 ' + maxX + ' ' + maxY);
+    const bounds = getMapBounds(scenes,lanePlan);
+    const obstacles = scenes.map(scene => {
+      const point = layoutFor(scene.id);
+      return {
+        left:point.x-EDGE_NODE_CLEARANCE,
+        top:point.y-EDGE_NODE_CLEARANCE,
+        right:point.x+NODE_W+EDGE_NODE_CLEARANCE,
+        bottom:point.y+NODE_H+EDGE_NODE_CLEARANCE
+      };
+    });
 
+    const jobs = lanePlan.edges.map(edge => {
+      const sign = edge.side === 'top' ? -1 : 1;
+      const start = edge.fromPoint;
+      const end = edge.toPoint;
+      return {
+        edge,
+        sign,
+        start,
+        end,
+        startStub:{x:start.x,y:start.y + sign*EDGE_ESCAPE},
+        endStub:{x:end.x,y:end.y + sign*EDGE_ESCAPE},
+        laneStart:{x:start.x,y:edge.laneY},
+        laneEnd:{x:end.x,y:edge.laneY}
+      };
+    });
+
+    const needsRouter = jobs.some(job =>
+      segmentBlocked(job.startStub,job.laneStart,obstacles) ||
+      segmentBlocked(job.laneEnd,job.endStub,obstacles)
+    );
+    const router = needsRouter ? createOrthogonalRouter(jobs,obstacles,bounds) : null;
+
+    world.style.width = Math.max(1600,bounds.maxX+320) + 'px';
+    world.style.height = Math.max(900,bounds.maxY+320) + 'px';
+    const svgLeft = bounds.minX;
+    const svgTop = bounds.minY;
+    const svgWidth = Math.max(1,bounds.maxX-bounds.minX);
+    const svgHeight = Math.max(1,bounds.maxY-bounds.minY);
+    svgLayer.style.left = svgLeft + 'px';
+    svgLayer.style.top = svgTop + 'px';
+    svgLayer.style.width = svgWidth + 'px';
+    svgLayer.style.height = svgHeight + 'px';
+    svgLayer.setAttribute('width',svgWidth);
+    svgLayer.setAttribute('height',svgHeight);
+    svgLayer.setAttribute('viewBox',svgLeft + ' ' + svgTop + ' ' + svgWidth + ' ' + svgHeight);
+
+    const activeIds = new Set([hoveredSceneId || pinnedSceneId || connectSourceId,connectMode ? connectSourceId : null].filter(Boolean));
     const mainMarkup = [];
-    for (let i=0;i<positions.length-1;i++) {
-      const from = positions[i], to = positions[i+1];
-      const curve = makeCurve(from.layout,to.layout);
-      mainMarkup.push('<path class="dmap-edge dmap-primary-edge" data-edge-role="line" data-primary-from="' + esc(from.id) + '" data-primary-to="' + esc(to.id) + '" d="' + curve.path + '" fill="none" stroke="#76645b" stroke-width="2.1" opacity=".8"></path>');
-      mainMarkup.push('<path class="dmap-edge-arrow dmap-primary-arrow" data-edge-role="arrow" data-primary-from="' + esc(from.id) + '" data-primary-to="' + esc(to.id) + '" d="' + curve.arrow + '" fill="#a28d82"></path>');
-    }
-    root.querySelector('[data-primary-edges]').innerHTML = mainMarkup.join('');
-
-    const activeIds = new Set([hoveredSceneId || pinnedSceneId || connectSourceId, connectMode ? connectSourceId : null].filter(Boolean));
     const extras = [];
-    if (showConnections) {
-      (mapData.connections || []).forEach(connection => {
-        const from = layoutFor(connection.fromSceneId);
-        const to = layoutFor(connection.toSceneId);
-        const lane = lanePlan.byId.get(connection.id);
-        if (!lane) return;
-        const type = getType(connection.type);
-        const color = connection.color || type.color;
-        const curve = makeLaneCurve(from,to,lane.side,lane.y);
-        const related = !activeIds.size || activeIds.has(connection.fromSceneId) || activeIds.has(connection.toSceneId);
-        const selected = connection.id === selectedConnectionId;
-        const opacity = selected ? '1' : (activeIds.size && !related ? '.13' : '.85');
-        extras.push('<path class="dmap-edge dmap-extra-edge-hit" data-connection-id="' + esc(connection.id) + '" data-edge-role="hit" d="' + curve.path + '" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"></path>');
-        extras.push('<path class="dmap-edge dmap-extra-edge' + (selected ? ' is-selected' : '') + '" data-connection-id="' + esc(connection.id) + '" data-edge-role="line" d="' + curve.path + '" fill="none" stroke="' + color + '" stroke-width="' + (selected ? '3.2' : '2.25') + '" stroke-dasharray="' + esc(type.dash) + '" opacity="' + opacity + '" pointer-events="none"></path>');
-        if (connection.directed) extras.push('<path class="dmap-edge-arrow" data-connection-id="' + esc(connection.id) + '" data-edge-role="arrow" d="' + curve.arrow + '" fill="' + color + '" opacity="' + opacity + '" pointer-events="all"></path>');
-        if (connection.label) {
-          extras.push('<text class="dmap-edge-label" data-connection-id="' + esc(connection.id) + '" data-edge-role="label" x="' + curve.label.x + '" y="' + curve.label.y + '" text-anchor="middle" fill="' + color + '" opacity="' + opacity + '">' + esc(connection.label) + '</text>');
-        }
-      });
-    }
+
+    jobs.forEach(job => {
+      const edge = job.edge;
+      const curve = makeLaneCurve(job,obstacles,router);
+      if (edge.primary) {
+        mainMarkup.push('<path class="dmap-edge dmap-primary-edge" data-edge-role="line" data-primary-from="' +
+          esc(edge.fromSceneId) + '" data-primary-to="' + esc(edge.toSceneId) + '" d="' + curve.path +
+          '" fill="none" stroke="#76645b" stroke-width="2.1" opacity=".8"></path>');
+        mainMarkup.push('<path class="dmap-edge-arrow dmap-primary-arrow" data-edge-role="arrow" data-primary-from="' +
+          esc(edge.fromSceneId) + '" data-primary-to="' + esc(edge.toSceneId) + '" d="' +
+          curve.arrow + '" fill="#a28d82"></path>');
+        return;
+      }
+
+      const connection = edge.connection;
+      const type = getType(connection.type);
+      const color = connection.color || type.color;
+      const related = !activeIds.size || activeIds.has(connection.fromSceneId) || activeIds.has(connection.toSceneId);
+      const selected = connection.id === selectedConnectionId;
+      const opacity = selected ? '1' : (activeIds.size && !related ? '.13' : '.85');
+      extras.push('<path class="dmap-edge dmap-extra-edge-hit" data-connection-id="' + esc(connection.id) +
+        '" data-edge-role="hit" d="' + curve.path + '" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke"></path>');
+      extras.push('<path class="dmap-edge dmap-extra-edge' + (selected ? ' is-selected' : '') +
+        '" data-connection-id="' + esc(connection.id) + '" data-edge-role="line" d="' + curve.path +
+        '" fill="none" stroke="' + color + '" stroke-width="' + (selected ? '3.2' : '2.25') +
+        '" stroke-dasharray="' + esc(type.dash) + '" opacity="' + opacity + '" pointer-events="none"></path>');
+      if (connection.directed) {
+        extras.push('<path class="dmap-edge-arrow" data-connection-id="' + esc(connection.id) +
+          '" data-edge-role="arrow" d="' + curve.arrow + '" fill="' + color + '" opacity="' + opacity +
+          '" pointer-events="all"></path>');
+      }
+      if (connection.label) {
+        extras.push('<text class="dmap-edge-label" data-connection-id="' + esc(connection.id) +
+          '" data-edge-role="label" x="' + curve.label.x + '" y="' + curve.label.y +
+          '" text-anchor="middle" fill="' + color + '" opacity="' + opacity + '">' +
+          esc(connection.label) + '</text>');
+      }
+    });
+
+    root.querySelector('[data-primary-edges]').innerHTML = mainMarkup.join('');
     root.querySelector('[data-extra-edges]').innerHTML = extras.join('');
   }
 
@@ -674,55 +836,288 @@
     drawEdges();
   }
 
-  function makeCurve(from,to) {
-    const fromRight = to.x >= from.x;
-    const start = {x:from.x + (fromRight ? NODE_W : 0), y:from.y + NODE_H/2};
-    const end = {x:to.x + (fromRight ? 0 : NODE_W), y:to.y + NODE_H/2};
-    const span = Math.max(55, Math.abs(end.x-start.x)*0.46);
-    const c1x = start.x + (fromRight ? span : -span);
-    const c2x = end.x - (fromRight ? span : -span);
-    const path = 'M ' + start.x + ' ' + start.y + ' C ' + c1x + ' ' + start.y + ', ' + c2x + ' ' + end.y + ', ' + end.x + ' ' + end.y;
-    const tangentX = end.x - c2x;
-    const tangentY = 0;
-    const tangentLength = Math.hypot(tangentX,tangentY) || 1;
-    const ux = tangentX / tangentLength;
-    const uy = tangentY / tangentLength;
-    const px = -uy, py = ux;
-    const baseX = end.x - ux*10, baseY = end.y - uy*10;
-    const arrow = 'M ' + end.x + ' ' + end.y + ' L ' + (baseX+px*5) + ' ' + (baseY+py*5) + ' L ' + (baseX-px*5) + ' ' + (baseY-py*5) + ' Z';
-    return {path,arrow,start,end};
+  function segmentBlocked(a,b,obstacles) {
+    if (Math.abs(a.x-b.x) < 0.01) {
+      const x = (a.x+b.x)/2;
+      const minY = Math.min(a.y,b.y), maxY = Math.max(a.y,b.y);
+      return obstacles.some(rect =>
+        x > rect.left && x < rect.right &&
+        maxY > rect.top && minY < rect.bottom
+      );
+    }
+    if (Math.abs(a.y-b.y) < 0.01) {
+      const y = (a.y+b.y)/2;
+      const minX = Math.min(a.x,b.x), maxX = Math.max(a.x,b.x);
+      return obstacles.some(rect =>
+        y > rect.top && y < rect.bottom &&
+        maxX > rect.left && minX < rect.right
+      );
+    }
+    return true;
   }
 
-  function makeLaneCurve(from,to,side,laneY) {
-    const sign = side === 'top' ? -1 : 1;
-    const start = {x:from.x + NODE_W/2,y:from.y + (sign < 0 ? 0 : NODE_H)};
-    const end = {x:to.x + NODE_W/2,y:to.y + (sign < 0 ? 0 : NODE_H)};
-    const startBend = Math.min(52,Math.max(18,Math.abs(laneY-start.y)*0.55));
-    const endBend = Math.min(52,Math.max(18,Math.abs(end.y-laneY)*0.55));
-    const startControl = {x:start.x,y:start.y + sign*startBend};
-    const endControl = {x:end.x,y:end.y + sign*endBend};
-    const path = 'M ' + start.x + ' ' + start.y +
-      ' C ' + startControl.x + ' ' + startControl.y + ', ' + start.x + ' ' + laneY + ', ' + start.x + ' ' + laneY +
-      ' L ' + end.x + ' ' + laneY +
-      ' C ' + end.x + ' ' + laneY + ', ' + endControl.x + ' ' + endControl.y + ', ' + end.x + ' ' + end.y;
+  function pointBlocked(point,obstacles) {
+    return obstacles.some(rect =>
+      point.x > rect.left && point.x < rect.right &&
+      point.y > rect.top && point.y < rect.bottom
+    );
+  }
 
-    const tangentX = end.x - endControl.x;
-    const tangentY = end.y - endControl.y;
+  function uniqueSorted(values) {
+    const sorted = values.filter(Number.isFinite).sort((a,b) => a-b);
+    const result = [];
+    sorted.forEach(value => {
+      if (!result.length || Math.abs(value-result[result.length-1]) > 0.01) result.push(value);
+    });
+    return result;
+  }
+
+  function createOrthogonalRouter(jobs,obstacles,bounds) {
+    const xValues = [];
+    const yValues = [];
+    jobs.forEach(job => {
+      xValues.push(job.startStub.x,job.endStub.x,job.laneStart.x,job.laneEnd.x);
+      yValues.push(job.startStub.y,job.endStub.y,job.laneStart.y,job.laneEnd.y);
+    });
+    obstacles.forEach(rect => {
+      xValues.push(rect.left-8,rect.right+8);
+      yValues.push(rect.top-8,rect.bottom+8);
+    });
+    xValues.push(bounds.minX+4,bounds.maxX-4);
+    yValues.push(bounds.minY+4,bounds.maxY-4);
+
+    const xs = uniqueSorted(xValues);
+    const ys = uniqueSorted(yValues);
+    const nx = xs.length;
+    const ny = ys.length;
+    const total = nx*ny;
+    const xIndex = new Map(xs.map((value,index) => [value.toFixed(3),index]));
+    const yIndex = new Map(ys.map((value,index) => [value.toFixed(3),index]));
+    const passable = new Uint8Array(total);
+    const horizontal = new Uint8Array(Math.max(0,(nx-1)*ny));
+    const vertical = new Uint8Array(Math.max(0,nx*(ny-1)));
+
+    for (let yi=0; yi<ny; yi++) {
+      for (let xi=0; xi<nx; xi++) {
+        const id = yi*nx+xi;
+        if (!pointBlocked({x:xs[xi],y:ys[yi]},obstacles)) passable[id] = 1;
+      }
+    }
+
+    for (let yi=0; yi<ny; yi++) {
+      for (let xi=0; xi<nx-1; xi++) {
+        const id = yi*nx+xi;
+        const nextId = id+1;
+        if (passable[id] && passable[nextId] &&
+            !segmentBlocked({x:xs[xi],y:ys[yi]},{x:xs[xi+1],y:ys[yi]},obstacles)) {
+          horizontal[yi*(nx-1)+xi] = 1;
+        }
+      }
+    }
+    for (let yi=0; yi<ny-1; yi++) {
+      for (let xi=0; xi<nx; xi++) {
+        const id = yi*nx+xi;
+        const nextId = id+nx;
+        if (passable[id] && passable[nextId] &&
+            !segmentBlocked({x:xs[xi],y:ys[yi]},{x:xs[xi],y:ys[yi+1]},obstacles)) {
+          vertical[yi*nx+xi] = 1;
+        }
+      }
+    }
+
+    function heapPush(heap,item) {
+      let index = heap.length;
+      heap.push(item);
+      while (index > 0) {
+        const parent = (index-1)>>1;
+        if (heap[parent].f <= item.f) break;
+        heap[index] = heap[parent];
+        index = parent;
+      }
+      heap[index] = item;
+    }
+
+    function heapPop(heap) {
+      if (!heap.length) return null;
+      const first = heap[0];
+      const last = heap.pop();
+      if (heap.length) {
+        let index = 0;
+        while (true) {
+          const left = index*2+1;
+          const right = left+1;
+          if (left >= heap.length) break;
+          let child = left;
+          if (right < heap.length && heap[right].f < heap[left].f) child = right;
+          if (heap[child].f >= last.f) break;
+          heap[index] = heap[child];
+          index = child;
+        }
+        heap[index] = last;
+      }
+      return first;
+    }
+
+    function route(start,goal,preferredSign) {
+      const startX = xIndex.get(start.x.toFixed(3));
+      const startY = yIndex.get(start.y.toFixed(3));
+      const goalX = xIndex.get(goal.x.toFixed(3));
+      const goalY = yIndex.get(goal.y.toFixed(3));
+      if ([startX,startY,goalX,goalY].some(value => value == null)) return null;
+
+      const startId = startY*nx+startX;
+      const goalId = goalY*nx+goalX;
+      if (!passable[startId] || !passable[goalId]) return null;
+      if (startId === goalId) return [{x:start.x,y:start.y}];
+
+      const gScore = new Float64Array(total);
+      gScore.fill(Infinity);
+      const cameFrom = new Int32Array(total);
+      cameFrom.fill(-1);
+      const closed = new Uint8Array(total);
+      const heap = [];
+      const heuristic = (xi,yi) => Math.abs(xs[xi]-goal.x)+Math.abs(ys[yi]-goal.y);
+      gScore[startId] = 0;
+      heapPush(heap,{id:startId,f:heuristic(startX,startY)});
+
+      while (heap.length) {
+        const current = heapPop(heap);
+        const id = current.id;
+        if (closed[id]) continue;
+        if (id === goalId) {
+          const routeIds = [goalId];
+          let cursor = goalId;
+          while (cursor !== startId && cameFrom[cursor] >= 0) {
+            cursor = cameFrom[cursor];
+            routeIds.push(cursor);
+          }
+          routeIds.reverse();
+          return simplifyRoutePoints(routeIds.map(pointId => ({
+            x:xs[pointId%nx],
+            y:ys[Math.floor(pointId/nx)]
+          })));
+        }
+
+        closed[id] = 1;
+        const xi = id%nx;
+        const yi = Math.floor(id/nx);
+        const neighbours = [];
+        if (xi > 0 && horizontal[yi*(nx-1)+xi-1]) neighbours.push(id-1);
+        if (xi < nx-1 && horizontal[yi*(nx-1)+xi]) neighbours.push(id+1);
+        if (yi > 0 && vertical[(yi-1)*nx+xi]) neighbours.push(id-nx);
+        if (yi < ny-1 && vertical[yi*nx+xi]) neighbours.push(id+nx);
+
+        neighbours.forEach(nextId => {
+          if (closed[nextId]) return;
+          const nextX = nextId%nx;
+          const nextY = Math.floor(nextId/nx);
+          const dx = Math.abs(xs[nextX]-xs[xi]);
+          const dy = Math.abs(ys[nextY]-ys[yi]);
+          const away = dy && (ys[nextY]-ys[yi])*preferredSign < 0 ? dy*0.55 : 0;
+          const tentative = gScore[id] + dx + dy + away;
+          if (tentative >= gScore[nextId]) return;
+          cameFrom[nextId] = id;
+          gScore[nextId] = tentative;
+          heapPush(heap,{id:nextId,f:tentative+heuristic(nextX,nextY)});
+        });
+      }
+      return null;
+    }
+
+    return {route};
+  }
+
+  function simplifyRoutePoints(points) {
+    const clean = [];
+    points.forEach(point => {
+      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+      const previous = clean[clean.length-1];
+      if (previous && Math.abs(previous.x-point.x)<0.01 && Math.abs(previous.y-point.y)<0.01) return;
+      clean.push({x:point.x,y:point.y});
+      while (clean.length >= 3) {
+        const a = clean[clean.length-3];
+        const b = clean[clean.length-2];
+        const c = clean[clean.length-1];
+        const sameX = Math.abs(a.x-b.x)<0.01 && Math.abs(b.x-c.x)<0.01;
+        const sameY = Math.abs(a.y-b.y)<0.01 && Math.abs(b.y-c.y)<0.01;
+        if (sameX || sameY) clean.splice(clean.length-2,1);
+        else break;
+      }
+    });
+    return clean;
+  }
+
+  function routeOrthogonalLeg(start,goal,obstacles,router,preferredSign) {
+    if (!segmentBlocked(start,goal,obstacles)) return [start,goal];
+    if (router) {
+      const routed = router.route(start,goal,preferredSign);
+      if (routed && routed.length) return routed;
+    }
+    return [start,goal];
+  }
+
+  function roundedOrthogonalPath(points) {
+    const route = simplifyRoutePoints(points);
+    if (!route.length) return '';
+    if (route.length === 1) return 'M ' + route[0].x + ' ' + route[0].y;
+    let path = 'M ' + route[0].x + ' ' + route[0].y;
+    for (let index=1; index<route.length-1; index++) {
+      const previous = route[index-1];
+      const current = route[index];
+      const next = route[index+1];
+      const beforeLength = Math.hypot(previous.x-current.x,previous.y-current.y);
+      const afterLength = Math.hypot(next.x-current.x,next.y-current.y);
+      const radius = Math.min(12,beforeLength/2,afterLength/2);
+      if (radius < 1) {
+        path += ' L ' + current.x + ' ' + current.y;
+        continue;
+      }
+      const before = {
+        x:current.x+(previous.x-current.x)/beforeLength*radius,
+        y:current.y+(previous.y-current.y)/beforeLength*radius
+      };
+      const after = {
+        x:current.x+(next.x-current.x)/afterLength*radius,
+        y:current.y+(next.y-current.y)/afterLength*radius
+      };
+      path += ' L ' + before.x + ' ' + before.y +
+        ' Q ' + current.x + ' ' + current.y + ' ' + after.x + ' ' + after.y;
+    }
+    const last = route[route.length-1];
+    path += ' L ' + last.x + ' ' + last.y;
+    return path;
+  }
+
+  function makeLaneCurve(job,obstacles,router) {
+    const sign = job.sign;
+    const startRoute = routeOrthogonalLeg(job.startStub,job.laneStart,obstacles,router,sign);
+    const endRoute = routeOrthogonalLeg(job.laneEnd,job.endStub,obstacles,router,-sign);
+    const points = simplifyRoutePoints([
+      job.start,
+      job.startStub,
+      ...startRoute.slice(1),
+      job.laneEnd,
+      ...endRoute.slice(1),
+      job.end
+    ]);
+    const previous = points.length > 1 ? points[points.length-2] : job.endStub;
+    const tangentX = job.end.x-previous.x;
+    const tangentY = job.end.y-previous.y;
     const tangentLength = Math.hypot(tangentX,tangentY) || 1;
     const ux = tangentX/tangentLength;
     const uy = tangentY/tangentLength;
     const px = -uy, py = ux;
-    const baseX = end.x - ux*11;
-    const baseY = end.y - uy*11;
-    const arrow = 'M ' + end.x + ' ' + end.y +
+    const baseX = job.end.x-ux*11;
+    const baseY = job.end.y-uy*11;
+    const arrow = 'M ' + job.end.x + ' ' + job.end.y +
       ' L ' + (baseX+px*5) + ' ' + (baseY+py*5) +
       ' L ' + (baseX-px*5) + ' ' + (baseY-py*5) + ' Z';
     return {
-      path,
+      path:roundedOrthogonalPath(points),
       arrow,
-      start,
-      end,
-      label:{x:(start.x+end.x)/2,y:laneY-8}
+      start:job.start,
+      end:job.end,
+      label:{x:(job.start.x+job.end.x)/2,y:job.edge.laneY+(job.edge.side === 'top' ? -8 : 15)}
     };
   }
 
@@ -980,6 +1375,7 @@
       next.layout[action.id] = {...(next.layout[action.id] || {}),x:action.next.x,y:action.next.y};
       mapData = next;
       api.setDirectorNodeMap(mapData);
+      scheduleFitToView();
       saveUIState();
     } else if (action.type === 'pan' && action.active) {
       saveUIState();
@@ -1051,26 +1447,40 @@
     saveUIState();
   }
 
+  function getSceneSignature() {
+    return getScenes().map(scene => scene.id).join('\u001f');
+  }
+
+  function fitInitialViewIfNeeded() {
+    if (!needsInitialFit || !root || root.hidden || !getScenes().length) return;
+    scheduleFitToView();
+  }
+
+  function scheduleFitToView() {
+    if (fitFrame) cancelAnimationFrame(fitFrame);
+    fitFrame = requestAnimationFrame(() => {
+      fitFrame = 0;
+      if (root && !root.hidden) fitToView();
+    });
+  }
+
   function fitToView() {
     const scenes = getScenes();
-    if (!scenes.length) return;
-    const points = scenes.map(scene => layoutFor(scene.id));
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const point of points) {
-      minX = Math.min(minX,point.x);
-      minY = Math.min(minY,point.y);
-      maxX = Math.max(maxX,point.x + NODE_W);
-      maxY = Math.max(maxY,point.y + NODE_H);
-    }
+    if (!scenes.length || !viewport || !viewport.clientWidth || !viewport.clientHeight) return;
     const lanes = getConnectionLanePlan(scenes);
-    if (lanes.backwardCount) minY = Math.min(minY,lanes.minTop-EDGE_LANE_CLEARANCE-(lanes.backwardCount-1)*EDGE_LANE_GAP);
-    if (lanes.forwardCount) maxY = Math.max(maxY,lanes.maxBottom+EDGE_LANE_CLEARANCE+(lanes.forwardCount-1)*EDGE_LANE_GAP);
-    const width = Math.max(1,viewport.clientWidth-70);
-    const height = Math.max(1,viewport.clientHeight-70);
-    const zoom = Math.min(1.35,width/(maxX-minX),height/(maxY-minY));
+    const bounds = getMapBounds(scenes,lanes);
+    const width = Math.max(1,viewport.clientWidth-96);
+    const height = Math.max(1,viewport.clientHeight-96);
+    const contentWidth = Math.max(1,bounds.maxX-bounds.minX);
+    const contentHeight = Math.max(1,bounds.maxY-bounds.minY);
+    const zoom = Math.min(1.35,width/contentWidth,height/contentHeight);
     ui.view.zoom = Math.max(MIN_ZOOM,zoom);
-    ui.view.x = (viewport.clientWidth-(maxX-minX)*ui.view.zoom)/2 - minX*ui.view.zoom;
-    ui.view.y = (viewport.clientHeight-(maxY-minY)*ui.view.zoom)/2 - minY*ui.view.zoom;
+    const centerX = (bounds.minX+bounds.maxX)/2;
+    const centerY = (bounds.minY+bounds.maxY)/2;
+    ui.view.x = viewport.clientWidth/2-centerX*ui.view.zoom;
+    ui.view.y = viewport.clientHeight/2-centerY*ui.view.zoom;
+    needsInitialFit = false;
+    ui.viewFitVersion = 2;
     applyView();
     saveUIState();
   }
@@ -1192,6 +1602,7 @@
     selectedConnectionId = nextConnection.id;
     dialog.close();
     render();
+    scheduleFitToView();
     api.toast(t('Связь сохранена.'));
   }
 
@@ -1205,6 +1616,7 @@
     api.setDirectorNodeMap(mapData);
     dialog.close();
     render();
+    scheduleFitToView();
     api.toast(t('Связь удалена.'));
   }
 
@@ -1305,6 +1717,7 @@
       selectedConnectionId = null;
       api.setDirectorNodeMap(mapData);
       render();
+      scheduleFitToView();
       api.toast(t('Связь удалена.'));
     }
   }
@@ -1360,6 +1773,7 @@
     if (window.innerWidth <= 760) return;
     clampWindow();
     applyView();
+    scheduleFitToView();
     saveUIState();
   }
 
@@ -1377,7 +1791,8 @@
   function init() {
     if (root || window.innerWidth <= 760) return;
     buildUI();
-    if (!hasSavedUIState && getScenes().length > 1) fitToView();
+    lastSceneSignature = getSceneSignature();
+    fitInitialViewIfNeeded();
   }
 
   function start() {
