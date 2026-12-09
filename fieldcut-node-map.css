@@ -1,6 +1,6 @@
 /* FIELD CUT / HORIZONTAL DIRECTOR NODE MAP */
 #fieldcutDirectorNodeMap{
-  position:sticky;top:66px;z-index:29;width:min(1440px,calc(100% - 36px));margin:0 auto 18px;
+  position:sticky;top:67px;z-index:29;width:min(1440px,calc(100% - 36px));margin:0 auto 18px;
   display:flex;flex-direction:column;min-width:0;border:1px solid #55453f;
   background:#100e0e;color:#f5f1ed;box-shadow:0 12px 36px #0008;font:12px/1.4 var(--sans);
 }
@@ -48,6 +48,8 @@
 }
 #fieldcutDirectorNodeMap .dmap-node:hover{border-color:#9c7772;box-shadow:0 12px 28px #000b}
 #fieldcutDirectorNodeMap .dmap-node.is-active,#fieldcutDirectorNodeMap .dmap-node.is-pinned{border-color:#e7a2b0;box-shadow:0 0 0 1px #e7a2b055,0 12px 30px #000b}
+#fieldcutDirectorNodeMap .dmap-node.is-related{border-color:#85746b}
+#fieldcutDirectorNodeMap .dmap-node.is-dimmed{opacity:.32}
 #fieldcutDirectorNodeMap .dmap-node.is-connect-source{border-color:#d4a36f;box-shadow:0 0 0 2px #d4a36f66}
 #fieldcutDirectorNodeMap .dmap-node.is-connect-target{border-style:dashed;border-color:#74604e}
 #fieldcutDirectorNodeMap .dmap-node.is-expanded{border-color:#967274;box-shadow:0 12px 32px #000b}
@@ -112,7 +114,7 @@
   #fieldcutDirectorNodeMap .dmap-shortcuts{white-space:normal}
 }
 @media(max-width:760px){
-  #fieldcutDirectorNodeMap{top:59px;width:calc(100% - 16px);margin-bottom:12px}
+  #fieldcutDirectorNodeMap{top:60px;width:calc(100% - 16px);margin-bottom:12px}
   #fieldcutDirectorNodeMap .dmap-head-copy small{font-size:6px}
   #fieldcutDirectorNodeMap .dmap-head-status{font-size:6px}
   #fieldcutDirectorNodeMap .dmap-toolbar{flex-direction:column;align-items:stretch}
