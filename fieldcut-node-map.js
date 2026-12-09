@@ -601,8 +601,8 @@
     if (!action.active) return;
     const rect = viewport.getBoundingClientRect();
     const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
-    const worldX = (clientX-rect.left-viewport.clientLeft-ui.view.x)/zoom;
-    const worldY = (clientY-rect.top-viewport.clientTop-ui.view.y)/zoom;
+    const worldX = (clientX-rect.left-viewport.clientLeft+viewport.scrollLeft-ui.view.x)/zoom;
+    const worldY = (clientY-rect.top-viewport.clientTop+viewport.scrollTop-ui.view.y)/zoom;
     action.dragX = Math.max(0,worldX-action.grabOffsetX);
     action.dragY = Math.max(0,worldY-action.grabOffsetY);
     action.element.style.transform = 'translate3d(' + (action.dragX-action.baseX) + 'px,' + (action.dragY-action.baseY) + 'px,0)';
@@ -1465,8 +1465,8 @@
     const action = pointerAction;
     const viewportRect = viewport.getBoundingClientRect();
     const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
-    const worldX = (event.clientX-viewportRect.left-ui.view.x)/zoom;
-    const worldY = (event.clientY-viewportRect.top-ui.view.y)/zoom;
+    const worldX = (event.clientX-viewportRect.left-viewport.clientLeft+viewport.scrollLeft-ui.view.x)/zoom;
+    const worldY = (event.clientY-viewportRect.top-viewport.clientTop+viewport.scrollTop-ui.view.y)/zoom;
     const scenes = getScenes();
     const target = findSceneAtWorldPoint(worldX,worldY,action.id,scenes);
     if (!target) return;
@@ -1536,11 +1536,11 @@
   function zoomAt(x,y,factor) {
     const oldZoom = ui.view.zoom || 1;
     const nextZoom = Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,oldZoom*factor));
-    const worldX = (x-ui.view.x)/oldZoom;
-    const worldY = (y-ui.view.y)/oldZoom;
+    const worldX = (x+viewport.scrollLeft-ui.view.x)/oldZoom;
+    const worldY = (y+viewport.scrollTop-ui.view.y)/oldZoom;
     ui.view.zoom = nextZoom;
-    ui.view.x = x-worldX*nextZoom;
-    ui.view.y = y-worldY*nextZoom;
+    ui.view.x = x+viewport.scrollLeft-worldX*nextZoom;
+    ui.view.y = y+viewport.scrollTop-worldY*nextZoom;
     applyView();
     saveUIState();
   }
@@ -1548,8 +1548,8 @@
   function focusScene(sceneId) {
     const point = layoutFor(sceneId);
     const zoom = ui.view.zoom || 1;
-    ui.view.x = viewport.clientWidth/2 - (point.x + NODE_W/2)*zoom;
-    ui.view.y = viewport.clientHeight/2 - (point.y + NODE_H/2)*zoom;
+    ui.view.x = viewport.clientWidth/2 + viewport.scrollLeft - (point.x + NODE_W/2)*zoom;
+    ui.view.y = viewport.clientHeight/2 + viewport.scrollTop - (point.y + NODE_H/2)*zoom;
     applyView();
     saveUIState();
   }
@@ -1573,6 +1573,7 @@
   }
 
   function fitToView() {
+    if (viewport) { viewport.scrollLeft = 0; viewport.scrollTop = 0; }
     const scenes = getScenes();
     if (!scenes.length || !viewport || !viewport.clientWidth || !viewport.clientHeight) return;
     const lanes = getConnectionLanePlan(scenes);
