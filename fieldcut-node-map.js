@@ -6,10 +6,13 @@
   const api = window.FIELD_CUT_API;
   if (!api) return;
 
-  const STORAGE_KEY = 'field-cut-director-node-map-ui:v1';
+  const STORAGE_KEY = 'field-cut-director-node-map-ui:v2';
   const NODE_W = 232;
   const NODE_H = 112;
-  const GRID_X = 292;
+  const NODE_EXPANDED_H = 282;
+  const ORIGIN_X = 72;
+  const ORIGIN_Y = 74;
+  const GRID_X = 320;
   const GRID_Y = 150;
   const MIN_ZOOM = 0.001;
   const MAX_ZOOM = 1.8;
@@ -53,6 +56,9 @@
   let d3Quadtree = null;
   let d3NodeIndex = null;
   let d3LoadPromise = null;
+  let expandedSceneId = null;
+  const nodeElements = new Map();
+  const nodeAnimations = new WeakMap();
 
   const t = value => window.FIELD_CUT_I18N && window.FIELD_CUT_I18N.t
     ? window.FIELD_CUT_I18N.t(value) : value;
@@ -76,11 +82,7 @@
   function readUIState() {
     const fallback = {
       collapsed:false,
-      left:null,
-      top:16,
-      width:1080,
-      height:620,
-      view:{x:90,y:150,zoom:0.82},
+      view:{x:24,y:12,zoom:0.82},
       viewFitVersion:0
     };
     try {
@@ -89,10 +91,6 @@
       hasSavedUIState = true;
       return {
         collapsed:!!saved.collapsed,
-        left:Number.isFinite(saved.left) ? saved.left : fallback.left,
-        top:Number.isFinite(saved.top) ? saved.top : fallback.top,
-        width:Number.isFinite(saved.width) ? saved.width : fallback.width,
-        height:Number.isFinite(saved.height) ? saved.height : fallback.height,
         view:{
           x:Number.isFinite(saved.view && saved.view.x) ? saved.view.x : fallback.view.x,
           y:Number.isFinite(saved.view && saved.view.y) ? saved.view.y : fallback.view.y,
@@ -109,31 +107,17 @@
     if (saveUiFrame) cancelAnimationFrame(saveUiFrame);
     saveUiFrame = requestAnimationFrame(() => {
       saveUiFrame = 0;
-      if (root && !ui.collapsed && window.innerWidth > 760) {
-        const rect = root.getBoundingClientRect();
-        ui.width = Math.round(rect.width);
-        ui.height = Math.round(rect.height);
-        ui.left = Math.round(rect.left);
-        ui.top = Math.round(rect.top);
-      }
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(ui)); } catch (_) {}
+      const snapshot = {
+        collapsed:!!ui.collapsed,
+        view:{x:ui.view.x,y:ui.view.y,zoom:ui.view.zoom},
+        viewFitVersion:ui.viewFitVersion || 0
+      };
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot)); } catch (_) {}
     });
   }
 
   function clampWindow() {
-    if (!root || ui.collapsed) return;
-    const minWidth = Math.min(360, Math.max(300, window.innerWidth - 24));
-    const maxWidth = Math.max(minWidth, window.innerWidth - 24);
-    const maxHeight = Math.max(280, window.innerHeight - 24);
-    ui.width = Math.min(maxWidth, Math.max(minWidth, ui.width || Math.min(1080, maxWidth)));
-    ui.height = Math.min(maxHeight, Math.max(280, ui.height || Math.min(620, maxHeight)));
-    const left = ui.left == null ? (window.innerWidth - ui.width) / 2 : ui.left;
-    ui.left = Math.min(window.innerWidth - ui.width - 12, Math.max(12, left));
-    ui.top = Math.min(window.innerHeight - ui.height - 12, Math.max(12, ui.top || 12));
-    root.style.width = ui.width + 'px';
-    root.style.height = ui.height + 'px';
-    root.style.left = ui.left + 'px';
-    root.style.top = ui.top + 'px';
+    // The map is anchored to the page toolbar; it is no longer a floating window.
   }
 
   function getScenes() {
@@ -149,8 +133,9 @@
   }
 
   function layoutFor(id) {
-    return mapData.layout && Object.prototype.hasOwnProperty.call(mapData.layout,id)
-      ? mapData.layout[id] : {x:72,y:100,color:null};
+    if (mapData.layout && Object.prototype.hasOwnProperty.call(mapData.layout,id)) return mapData.layout[id];
+    const index = getScenes().findIndex(scene => scene.id === id);
+    return {x:ORIGIN_X+Math.max(0,index)*GRID_X,y:ORIGIN_Y,color:null};
   }
 
   function layoutForDisplay(id) {
@@ -182,49 +167,44 @@
   function updateToolbar() {
     if (!root) return;
     const connect = root.querySelector('[data-action="connect"]');
-    const reorder = root.querySelector('[data-action="reorder"]');
     const toggle = root.querySelector('[data-action="toggle-connections"]');
     if (connect) {
-      connect.classList.toggle('active', connectMode);
-      connect.setAttribute('aria-pressed', String(connectMode));
+      connect.classList.toggle('active',connectMode);
+      connect.setAttribute('aria-pressed',String(connectMode));
       connect.textContent = connectMode ? t('Отменить связь') : t('＋ Связь');
     }
-    if (reorder) {
-      reorder.classList.toggle('active', reorderMode);
-      reorder.setAttribute('aria-pressed', String(reorderMode));
-    }
     if (toggle) {
-      toggle.classList.toggle('active', showConnections);
-      toggle.setAttribute('aria-pressed', String(showConnections));
+      toggle.classList.toggle('active',showConnections);
+      toggle.setAttribute('aria-pressed',String(showConnections));
       toggle.textContent = showConnections ? t('Связи: Вкл.') : t('Связи: Выкл.');
     }
     const add = root.querySelector('[data-action="add-scene"]');
     if (add) add.textContent = t('＋ Сцена');
     const arrange = root.querySelector('[data-action="arrange"]');
-    if (arrange) arrange.textContent = t('Авто-компоновка');
+    if (arrange) arrange.textContent = t('Горизонтальный порядок');
     const fit = root.querySelector('[data-action="fit"]');
-    if (fit) fit.textContent = t('Вписать');
+    if (fit) fit.textContent = t('Вписать всё');
     const reset = root.querySelector('[data-action="reset"]');
-    if (reset) reset.textContent = t('Сброс');
+    if (reset) reset.textContent = t('Сброс масштаба');
     const clear = root.querySelector('[data-action="clear-selection"]');
     if (clear) clear.textContent = t('Снять выделение');
-    const orderLabel = root.querySelector('[data-action="reorder"]');
-    if (orderLabel) orderLabel.textContent = reorderMode ? t('Завершить перестановку') : t('Переставить сцены');
-    if (launchButton) launchButton.textContent = t('Открыть карту');
     const collapse = root.querySelector('[data-action="collapse"]');
-    if (collapse) collapse.setAttribute('aria-label', t('Свернуть карту'));
+    if (collapse) {
+      collapse.textContent = ui.collapsed ? '+' : '−';
+      collapse.setAttribute('aria-label',ui.collapsed ? t('Развернуть карту') : t('Свернуть карту'));
+      collapse.title = ui.collapsed ? t('Развернуть карту') : t('Свернуть карту');
+      collapse.setAttribute('aria-expanded',String(!ui.collapsed));
+    }
     const title = root.querySelector('[data-window-title]');
     if (title) title.textContent = t('Нодовая карта');
     root.setAttribute('aria-label',t('Нодовая карта'));
     const subtitle = root.querySelector('.dmap-head-copy small');
-    if (subtitle) subtitle.textContent = 'FIELD CUT / ' + t('СТРУКТУРА ПРОЕКТА');
+    if (subtitle) subtitle.textContent = 'FIELD CUT / ' + t('ГОРИЗОНТАЛЬНАЯ ПОСЛЕДОВАТЕЛЬНОСТЬ СЦЕН');
     const shortcuts = root.querySelector('.dmap-shortcuts');
-    if (shortcuts) shortcuts.textContent = t('ПРОБЕЛ + ПЕРЕТАСКИВАНИЕ / СРЕДНЯЯ КНОПКА · CTRL/CMD + КОЛЕСО');
+    if (shortcuts) shortcuts.textContent = t('⠿ ПЕРЕТАСКИВАЙ ДЛЯ ПЕРЕСТАНОВКИ · ПРОБЕЛ + DRAG / PAN · CTRL/CMD + КОЛЕСО / ZOOM');
     const empty = root.querySelector('[data-map-empty]');
-    if (empty) empty.textContent = t('Добавь сцену, чтобы увидеть структуру фильма.');
-    const mapViewport = root.querySelector('[data-map-viewport]');
-    if (mapViewport) mapViewport.setAttribute('aria-label',t('Рабочая область нодовой карты'));
-    if (collapse) collapse.title = t('Свернуть карту');
+    if (empty) empty.textContent = t('Добавь сцену, чтобы увидеть монтажную последовательность.');
+    if (viewport) viewport.setAttribute('aria-label',t('Горизонтальная последовательность сцен'));
     const zoomOut = root.querySelector('[data-action="zoom-out"]');
     if (zoomOut) { zoomOut.title = t('Уменьшить масштаб'); zoomOut.setAttribute('aria-label',t('Уменьшить масштаб')); }
     const zoomIn = root.querySelector('[data-action="zoom-in"]');
@@ -236,18 +216,22 @@
     if (!root) return;
     if (connectMode) {
       setStatus(connectSourceId ? t('Теперь выбери целевую сцену.') : t('Выбери исходную сцену, затем целевую.'));
-    } else if (reorderMode) {
-      setStatus(t('Режим перестановки: перетащи нод на другую сцену.'));
+    } else if (pointerAction && pointerAction.type === 'reorder' && pointerAction.active) {
+      setStatus(t('Перестановка сцен…'));
     } else {
-      setStatus(t('Перемещение нода меняет только его положение на карте.'));
+      setStatus(t('Потяни за ⠿ и перемещай сцену по горизонтальной последовательности.'));
     }
   }
 
   function setCollapsed(value) {
     ui.collapsed = !!value;
-    if (root) root.hidden = ui.collapsed;
-    if (!ui.collapsed) clampWindow();
-    if (restoreTab) restoreTab.hidden = !ui.collapsed;
+    if (root) root.classList.toggle('is-collapsed',ui.collapsed);
+    updateToolbar();
+    if (!ui.collapsed) {
+      requestAnimationFrame(() => {
+        if (viewport && viewport.clientWidth && !ui.viewFitVersion) fitToView();
+      });
+    }
     saveUIState();
   }
 
@@ -260,42 +244,36 @@
     root = document.createElement('section');
     root.id = 'fieldcutDirectorNodeMap';
     root.className = 'dmap-window';
-    root.setAttribute('aria-label', t('Нодовая карта'));
+    root.setAttribute('aria-label',t('Нодовая карта'));
     root.innerHTML =
-      '<header class="dmap-head" data-window-drag>' +
-        '<div class="dmap-head-copy"><span class="dmap-mark">FC</span><div><strong data-window-title>' + esc(t('Нодовая карта')) + '</strong><small>FIELD CUT / ' + esc(t('СТРУКТУРА ПРОЕКТА')) + '</small></div></div>' +
-        '<div class="dmap-head-actions"><span class="dmap-head-status" data-engine-status>DIRECTOR / 001</span><button class="dmap-icon-btn" data-action="collapse" aria-label="' + esc(t('Свернуть карту')) + '" title="' + esc(t('Свернуть карту')) + '">—</button></div>' +
+      '<header class="dmap-head">' +
+        '<div class="dmap-head-copy"><span class="dmap-mark">FC</span><div><strong data-window-title>' + esc(t('Нодовая карта')) + '</strong><small>FIELD CUT / ' + esc(t('ГОРИЗОНТАЛЬНАЯ ПОСЛЕДОВАТЕЛЬНОСТЬ СЦЕН')) + '</small></div></div>' +
+        '<div class="dmap-head-actions"><span class="dmap-head-status" data-engine-status>LOADING D3 / QUADTREE</span><button type="button" class="dmap-icon-btn" data-action="collapse" aria-expanded="true" aria-label="' + esc(t('Свернуть карту')) + '" title="' + esc(t('Свернуть карту')) + '">−</button></div>' +
       '</header>' +
       '<div class="dmap-toolbar">' +
         '<div class="dmap-tools-primary">' +
-          '<button class="dmap-tool" data-action="add-scene">＋ Сцена</button>' +
+          '<button class="dmap-tool dmap-primary" data-action="add-scene">＋ Сцена</button>' +
           '<button class="dmap-tool" data-action="connect">＋ Связь</button>' +
-          '<button class="dmap-tool" data-action="reorder">Переставить сцены</button>' +
-          '<button class="dmap-tool" data-action="arrange">Авто-компоновка</button>' +
+          '<button class="dmap-tool" data-action="arrange">Горизонтальный порядок</button>' +
         '</div>' +
         '<div class="dmap-tools-secondary">' +
-          '<button class="dmap-tool" data-action="toggle-connections">Связи: Вкл.</button>' +
+          '<button class="dmap-tool" data-action="toggle-connections" aria-pressed="true">Связи: Вкл.</button>' +
           '<button class="dmap-tool" data-action="clear-selection">Снять выделение</button>' +
-          '<button class="dmap-tool" data-action="fit">Вписать</button>' +
+          '<button class="dmap-tool" data-action="fit">Вписать всё</button>' +
           '<button class="dmap-tool dmap-zoom" data-action="zoom-out" aria-label="' + esc(t('Уменьшить масштаб')) + '" title="' + esc(t('Уменьшить масштаб')) + '">−</button>' +
           '<span class="dmap-zoom-readout" data-zoom-readout>82%</span>' +
           '<button class="dmap-tool dmap-zoom" data-action="zoom-in" aria-label="' + esc(t('Увеличить масштаб')) + '" title="' + esc(t('Увеличить масштаб')) + '">＋</button>' +
-          '<button class="dmap-tool" data-action="reset">Сброс</button>' +
+          '<button class="dmap-tool" data-action="reset">Сброс масштаба</button>' +
         '</div>' +
       '</div>' +
-      '<div class="dmap-viewport" data-map-viewport tabindex="0" aria-label="' + esc(t('Рабочая область нодовой карты')) + '">' +
+      '<div class="dmap-viewport" data-map-viewport tabindex="0" aria-label="' + esc(t('Горизонтальная последовательность сцен')) + '">' +
         '<div class="dmap-world" data-map-world>' +
           '<svg class="dmap-svg" data-map-svg aria-hidden="true"><g class="dmap-primary-edges" data-primary-edges></g><g class="dmap-extra-edges" data-extra-edges></g></svg>' +
           '<div class="dmap-nodes" data-map-nodes></div>' +
         '</div>' +
-        '<div class="dmap-empty-overlay" data-map-empty hidden>' + esc(t('Добавь сцену, чтобы увидеть структуру фильма.')) + '</div>' +
+        '<div class="dmap-empty-overlay" data-map-empty hidden>' + esc(t('Добавь сцену, чтобы увидеть монтажную последовательность.')) + '</div>' +
       '</div>' +
-      '<footer class="dmap-foot"><span data-map-status></span><span class="dmap-shortcuts">' + esc(t('ПРОБЕЛ + ПЕРЕТАСКИВАНИЕ / СРЕДНЯЯ КНОПКА · CTRL/CMD + КОЛЕСО')) + '</span></footer>';
-
-    restoreTab = document.createElement('button');
-    restoreTab.type = 'button';
-    restoreTab.className = 'dmap-restore';
-    restoreTab.innerHTML = '<span class="dmap-restore-mark">FC</span><span data-restore-label>' + esc(t('DIRECTOR NODE MAP')) + '</span><span class="dmap-restore-arrow">＋</span>';
+      '<footer class="dmap-foot"><span data-map-status></span><span class="dmap-shortcuts">' + esc(t('⠿ ПЕРЕТАСКИВАЙ ДЛЯ ПЕРЕСТАНОВКИ · ПРОБЕЛ + DRAG / PAN · CTRL/CMD + КОЛЕСО / ZOOM')) + '</span></footer>';
 
     const connectionDialog = document.createElement('dialog');
     connectionDialog.id = 'fieldcutConnectionDialog';
@@ -321,33 +299,25 @@
     const colorInput = document.createElement('input');
     colorInput.type = 'color';
     colorInput.className = 'dmap-hidden-color';
-    colorInput.setAttribute('aria-label', t('Цвет нода'));
+    colorInput.setAttribute('aria-label',t('Цвет нода'));
 
-    document.body.append(root, restoreTab, connectionDialog, menu, colorInput);
+    const topbar = document.querySelector('.topbar');
+    if (topbar) topbar.insertAdjacentElement('afterend',root);
+    else document.body.prepend(root);
+    document.body.append(connectionDialog,menu,colorInput);
+
     viewport = root.querySelector('[data-map-viewport]');
     world = root.querySelector('[data-map-world]');
     nodesLayer = root.querySelector('[data-map-nodes]');
     svgLayer = root.querySelector('[data-map-svg]');
     dialog = connectionDialog;
+    root.classList.toggle('is-collapsed',ui.collapsed);
 
-    const timelineTools = document.querySelector('#timelinePanel .timeline-toolbar-right');
-    if (timelineTools && !document.querySelector('[data-open-director-map]')) {
-      launchButton = document.createElement('button');
-      launchButton.type = 'button';
-      launchButton.className = 'btn small';
-      launchButton.dataset.openDirectorMap = '';
-      launchButton.textContent = t('Открыть карту');
-      timelineTools.insertBefore(launchButton, document.querySelector('#clearPlanBtn'));
-    }
-
-    clampWindow();
-    root.hidden = ui.collapsed;
-    restoreTab.hidden = !ui.collapsed;
     applyView();
     bindEvents();
     if (typeof ResizeObserver === 'function') {
       const observer = new ResizeObserver(() => {
-        if (root && !root.hidden) scheduleFitToView();
+        if (root && !ui.collapsed && viewport.clientWidth && viewport.clientHeight) scheduleFitToView();
       });
       observer.observe(viewport);
     }
@@ -357,61 +327,43 @@
   }
 
   function bindEvents() {
-    root.addEventListener('click', onToolbarClick);
-    restoreTab.addEventListener('click', () => { setCollapsed(false); bringToFront(); render(); fitInitialViewIfNeeded(); });
-    if (launchButton) launchButton.addEventListener('click', () => { setCollapsed(false); bringToFront(); render(); fitInitialViewIfNeeded(); });
+    root.addEventListener('click',onToolbarClick);
+    viewport.addEventListener('pointerdown',onViewportPointerDown);
+    viewport.addEventListener('click',onViewportClick);
+    viewport.addEventListener('pointerover',onPointerOver);
+    viewport.addEventListener('pointerout',onPointerOut);
+    viewport.addEventListener('contextmenu',onContextMenu);
+    viewport.addEventListener('wheel',onWheel,{passive:false});
+    nodesLayer.addEventListener('input',onNodeInput);
+    nodesLayer.addEventListener('keydown',onNodeKeyDown);
+    svgLayer.addEventListener('click',onEdgeClick);
+    svgLayer.addEventListener('contextmenu',onEdgeContextMenu);
 
-    const head = root.querySelector('[data-window-drag]');
-    head.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || event.target.closest('button')) return;
-      const rect = root.getBoundingClientRect();
-      pointerAction = {
-        type:'window',
-        pointerId:event.pointerId,
-        startX:event.clientX,
-        startY:event.clientY,
-        left:rect.left,
-        top:rect.top,
-        active:false
-      };
-      head.setPointerCapture(event.pointerId);
-      event.preventDefault();
-    });
-    viewport.addEventListener('pointerdown', onViewportPointerDown);
-    viewport.addEventListener('click', onViewportClick);
-    viewport.addEventListener('pointerover', onPointerOver);
-    viewport.addEventListener('pointerout', onPointerOut);
-    viewport.addEventListener('contextmenu', onContextMenu);
-    viewport.addEventListener('wheel', onWheel, {passive:false});
-    nodesLayer.addEventListener('input', onNodeInput);
-    nodesLayer.addEventListener('keydown', onNodeKeyDown);
-    svgLayer.addEventListener('click', onEdgeClick);
-    svgLayer.addEventListener('contextmenu', onEdgeContextMenu);
-
-    menu.addEventListener('click', onMenuClick);
-    dialog.querySelector('[data-connection-form]').addEventListener('submit', onConnectionSubmit);
-    dialog.querySelectorAll('[data-dialog-cancel]').forEach(button => button.addEventListener('click', () => dialog.close()));
-    dialog.querySelector('[data-delete-connection]').addEventListener('click', deleteSelectedConnection);
-    dialog.querySelector('[data-connection-type]').addEventListener('change', event => {
+    menu.addEventListener('click',onMenuClick);
+    dialog.querySelector('[data-connection-form]').addEventListener('submit',onConnectionSubmit);
+    dialog.querySelectorAll('[data-dialog-cancel]').forEach(button => button.addEventListener('click',() => dialog.close()));
+    dialog.querySelector('[data-delete-connection]').addEventListener('click',deleteSelectedConnection);
+    dialog.querySelector('[data-connection-type]').addEventListener('change',event => {
       const type = getType(event.target.value);
       dialog.querySelector('[data-connection-directed]').checked = !!type.directed;
       if (dialog.dataset.colorModified !== 'true') dialog.querySelector('[data-connection-color]').value = type.color;
     });
-    dialog.querySelector('[data-connection-color]').addEventListener('input', () => { dialog.dataset.colorModified = 'true'; });
-    dialog.querySelector('[data-connection-directed]').addEventListener('change', event => {
+    dialog.querySelector('[data-connection-color]').addEventListener('input',() => { dialog.dataset.colorModified = 'true'; });
+    dialog.querySelector('[data-connection-directed]').addEventListener('change',event => {
       dialog.querySelector('[data-swap-direction]').hidden = !dialog.dataset.connectionId || !event.target.checked;
     });
-    dialog.querySelector('[data-swap-direction]').addEventListener('click', () => {
+    dialog.querySelector('[data-swap-direction]').addEventListener('click',() => {
       const from = dialog.dataset.fromId;
       dialog.dataset.fromId = dialog.dataset.toId;
       dialog.dataset.toId = from;
       renderConnectionPair();
       api.toast(t('Направление связи изменено.'));
     });
-    colorInput.addEventListener('input', () => {
+    const colorInput = document.querySelector('.dmap-hidden-color');
+    colorInput.addEventListener('input',() => {
       if (!colorTargetSceneId) return;
       const next = clone(mapData);
-      const record = next.layout[colorTargetSceneId] || {x:72,y:100,color:null};
+      const record = next.layout[colorTargetSceneId] || {x:ORIGIN_X,y:ORIGIN_Y,color:null};
       record.color = colorInput.value;
       next.layout[colorTargetSceneId] = record;
       mapData = next;
@@ -419,37 +371,25 @@
       renderNodes();
     });
 
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerCancel);
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('resize', onWindowResize);
+    window.addEventListener('pointermove',onPointerMove);
+    window.addEventListener('pointerup',onPointerUp);
+    window.addEventListener('pointercancel',onPointerCancel);
+    window.addEventListener('keydown',onKeyDown);
+    window.addEventListener('keyup',onKeyUp);
+    window.addEventListener('resize',onWindowResize);
     if (typeof api.subscribeScenesChanged === 'function') {
       api.subscribeScenesChanged(onScenesChanged);
     } else {
-      window.addEventListener('fieldcut:scenes-changed', onScenesChanged);
+      window.addEventListener('fieldcut:scenes-changed',onScenesChanged);
     }
-    window.addEventListener('fieldcut:scene-title-changed', onSceneTitleChanged);
-    window.addEventListener('fieldcut:language-changed', () => {
+    window.addEventListener('fieldcut:scene-title-changed',onSceneTitleChanged);
+    window.addEventListener('fieldcut:language-changed',() => {
       hideMenu();
       updateToolbar();
       renderNodes();
       updateDialogLanguage();
     });
-
-    if (window.ResizeObserver) {
-      const observer = new ResizeObserver(() => {
-        if (ui.collapsed) return;
-        const rect = root.getBoundingClientRect();
-        if (!rect.width || !rect.height || window.innerWidth <= 760) return;
-        ui.width = Math.round(rect.width);
-        ui.height = Math.round(rect.height);
-        saveUIState();
-      });
-      observer.observe(root);
-    }
-    document.addEventListener('pointerdown', event => {
+    document.addEventListener('pointerdown',event => {
       if (menu && !menu.hidden && !menu.contains(event.target) && !event.target.closest('[data-node-menu]')) hideMenu();
     });
   }
@@ -488,20 +428,17 @@
     const button = event.target.closest('[data-action]');
     if (!button) return;
     const action = button.dataset.action;
-    if (action === 'collapse') setCollapsed(true);
+    if (action === 'collapse') setCollapsed(!ui.collapsed);
     else if (action === 'add-scene') {
       const createdId = api.createScene();
-      if (createdId) scheduleFitToView();
+      if (createdId) {
+        expandedSceneId = createdId;
+        scheduleFitToView();
+      }
       setStatus(t('Новая сцена добавлена.'));
     } else if (action === 'connect') {
       if (connectMode) cancelConnectionMode();
       else startConnectionMode();
-    } else if (action === 'reorder') {
-      reorderMode = !reorderMode;
-      if (reorderMode) cancelConnectionMode();
-      if (reorderMode) pinnedSceneId = null;
-      updateToolbar();
-      renderNodes();
     } else if (action === 'arrange') autoArrange();
     else if (action === 'toggle-connections') {
       showConnections = !showConnections;
@@ -510,8 +447,8 @@
       scheduleFitToView();
     } else if (action === 'clear-selection') clearSelection();
     else if (action === 'fit') fitToView();
-    else if (action === 'zoom-in') zoomAt(root.querySelector('[data-map-viewport]').clientWidth/2, root.querySelector('[data-map-viewport]').clientHeight/2, 1.18);
-    else if (action === 'zoom-out') zoomAt(root.querySelector('[data-map-viewport]').clientWidth/2, root.querySelector('[data-map-viewport]').clientHeight/2, 1/1.18);
+    else if (action === 'zoom-in') zoomAt(viewport.clientWidth/2,viewport.clientHeight/2,1.18);
+    else if (action === 'zoom-out') zoomAt(viewport.clientWidth/2,viewport.clientHeight/2,1/1.18);
     else if (action === 'reset') fitToView();
   }
 
@@ -535,77 +472,238 @@
 
   function render() {
     if (!root) return;
-    mapData = api.getDirectorNodeMap();
+    mapData = api.getDirectorNodeMap() || {schemaVersion:1,layout:{},connections:[]};
+    ensureHorizontalLayout();
     renderNodes();
     drawEdges();
     applyView();
     updateToolbar();
   }
 
-  function renderNodes() {
+
+  function getNodeHeight(sceneId) {
+    return expandedSceneId === sceneId ? NODE_EXPANDED_H : NODE_H;
+  }
+
+  function ensureHorizontalLayout() {
+    const scenes = getScenes();
+    if (!scenes.length) return;
+    const next = clone(mapData || {schemaVersion:1,layout:{},connections:[]});
+    next.layout = next.layout || {};
+    let changed = false;
+    scenes.forEach((scene,index) => {
+      const previous = next.layout[scene.id] || {};
+      const x = ORIGIN_X+index*GRID_X;
+      const y = ORIGIN_Y;
+      if (Math.abs((Number(previous.x) || 0)-x) > 0.1 || Math.abs((Number(previous.y) || 0)-y) > 0.1) changed = true;
+      next.layout[scene.id] = {...previous,x,y};
+    });
+    if (changed) {
+      mapData = next;
+      api.setDirectorNodeMap(mapData);
+    }
+  }
+
+  function captureNodeRects() {
+    const rects = new Map();
+    nodeElements.forEach((element,id) => {
+      if (element && element.isConnected) rects.set(id,element.getBoundingClientRect());
+    });
+    return rects;
+  }
+
+  function createNode(scene,index) {
+    const node = document.createElement('article');
+    node.className = 'dmap-node';
+    node.dataset.nodeId = scene.id;
+    node.setAttribute('tabindex','0');
+    node.setAttribute('role','group');
+    node.innerHTML =
+      '<div class="dmap-node-top">' +
+        '<button type="button" class="dmap-node-handle" data-node-handle aria-label="' + esc(t('Перетащить сцену')) + '" title="' + esc(t('Перетащить для перестановки')) + '">⠿</button>' +
+        '<span class="dmap-node-index"></span>' +
+        '<button type="button" class="dmap-node-expand" data-node-expand="' + esc(scene.id) + '" aria-expanded="false" aria-label="' + esc(t('Показать кадры сцены')) + '">＋</button>' +
+        '<span class="dmap-node-dot"></span>' +
+        '<button type="button" class="dmap-node-menu" data-node-menu="' + esc(scene.id) + '" aria-label="' + esc(t('Меню сцены')) + '" title="' + esc(t('Меню сцены')) + '">···</button>' +
+      '</div>' +
+      '<input class="dmap-node-title" data-node-title="' + esc(scene.id) + '" maxlength="120" aria-label="' + esc(t('Название сцены')) + '">' +
+      '<div class="dmap-node-bottom"><span class="dmap-node-shot-count"></span><span class="dmap-node-id"></span></div>' +
+      '<div class="dmap-node-details" hidden><div class="dmap-node-details-kicker">SHOT LIST / MEDIA IN SCENE</div><div class="dmap-node-shots"></div></div>';
+    return node;
+  }
+
+  function updateNodeContent(node,scene,index) {
+    if (!node) return;
+    const expanded = expandedSceneId === scene.id;
+    node.dataset.nodeId = scene.id;
+    node.classList.toggle('is-expanded',expanded);
+    node.classList.toggle('is-active',scene.id === pinnedSceneId);
+    node.classList.toggle('is-connect-source',connectMode && scene.id === connectSourceId);
+    node.classList.toggle('is-connect-target',connectMode && !!connectSourceId && scene.id !== connectSourceId);
+    node.style.setProperty('--node-accent',(layoutFor(scene.id).color || '#5a4b45'));
+    const indexLabel = node.querySelector('.dmap-node-index');
+    if (indexLabel) indexLabel.textContent = 'CUT / ' + String(index+1).padStart(2,'0');
+    const title = node.querySelector('[data-node-title]');
+    if (title && title !== document.activeElement) title.value = scene.title || '';
+    const count = Number(scene.itemsCount) || 0;
+    const shotCount = node.querySelector('.dmap-node-shot-count');
+    if (shotCount) shotCount.textContent = count + ' ' + (count === 1 ? t('КАДР') : t('КАДРОВ'));
+    const id = node.querySelector('.dmap-node-id');
+    if (id) id.textContent = String(scene.id || '').slice(0,8);
+    const handle = node.querySelector('[data-node-handle]');
+    if (handle) handle.setAttribute('aria-label',t('Перетащить сцену') + ' ' + (scene.title || ''));
+    const expand = node.querySelector('[data-node-expand]');
+    if (expand) {
+      expand.textContent = expanded ? '−' : '＋';
+      expand.setAttribute('aria-expanded',String(expanded));
+      expand.setAttribute('aria-label',expanded ? t('Свернуть список кадров') : t('Показать кадры сцены'));
+    }
+    const details = node.querySelector('.dmap-node-details');
+    if (details) details.hidden = !expanded;
+    if (expanded) {
+      const shots = Array.isArray(scene.shots) ? scene.shots : [];
+      const list = node.querySelector('.dmap-node-shots');
+      if (list) {
+        list.innerHTML = shots.slice(0,5).map((shot,shotIndex) => {
+          const meta = [shot.camera,shot.timecode].filter(Boolean).join(' · ');
+          return '<button type="button" class="dmap-node-shot" data-open-media="' + esc(shot.mediaId || '') + '" data-open-scene="' + esc(scene.id) + '">' +
+            '<span>' + String(shotIndex+1).padStart(2,'0') + '</span>' +
+            '<strong title="' + esc(shot.filename || '') + '">' + esc(shot.filename || t('Источник отсутствует')) + '</strong>' +
+            '<small>' + esc(meta || shot.video || t('Нет метаданных')) + '</small>' +
+          '</button>';
+        }).join('') + (shots.length > 5 ? '<div class="dmap-node-shot-overflow">+ ' + (shots.length-5) + ' ' + t('ЕЩЁ КАДРОВ') + '</div>' : '');
+        if (!shots.length) list.innerHTML = '<div class="dmap-node-shots-empty">' + esc(t('В этой сцене пока нет кадров.')) + '</div>';
+      }
+    }
+    node.setAttribute('aria-label',t('СЦЕНА') + ' ' + String(index+1).padStart(2,'0') + ' / ' + (scene.title || '') + ' / ' + count + ' ' + t('КАДРОВ'));
+  }
+
+  function closestSlotIndex(centerX,centerY) {
+    if (d3NodeIndex && typeof d3NodeIndex.find === 'function') {
+      const nearest = d3NodeIndex.find(centerX,centerY);
+      if (nearest) return {index:nearest.index,distance:Math.hypot(centerX-nearest.x,centerY-nearest.y)};
+    }
+    const scenes = getScenes();
+    let bestIndex = 0;
+    let bestDistance = Infinity;
+    scenes.forEach((scene,index) => {
+      const point = layoutFor(scene.id);
+      const dx = centerX-(point.x+NODE_W/2);
+      const dy = centerY-(point.y+getNodeHeight(scene.id)/2);
+      const distance = Math.hypot(dx,dy);
+      if (distance < bestDistance) { bestDistance = distance; bestIndex = index; }
+    });
+    return {index:bestIndex,distance:bestDistance};
+  }
+
+  function updateReorderAtClientPoint(action,clientX,clientY) {
+    const rect = viewport.getBoundingClientRect();
+    const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
+    const worldX = (clientX-rect.left-viewport.clientLeft-ui.view.x)/zoom;
+    const worldY = (clientY-rect.top-viewport.clientTop-ui.view.y)/zoom;
+    action.dragX = Math.max(0,worldX-action.grabOffsetX);
+    action.dragY = Math.max(0,worldY-action.grabOffsetY);
+    action.element.style.transform = 'translate3d(' + (action.dragX-action.baseX) + 'px,' + (action.dragY-action.baseY) + 'px,0)';
+    const centerX = action.dragX+NODE_W/2;
+    const centerY = action.dragY+getNodeHeight(action.id)/2;
+    const candidate = closestSlotIndex(centerX,centerY);
+    const scenes = getScenes();
+    const currentIndex = scenes.findIndex(scene => scene.id === action.id);
+    if (candidate.index !== currentIndex && currentIndex >= 0) {
+      const current = layoutFor(action.id);
+      const currentDistance = Math.hypot(centerX-(current.x+NODE_W/2),centerY-(current.y+getNodeHeight(action.id)/2));
+      if (candidate.distance+13 < currentDistance) {
+        const nextOrder = scenes.map(scene => scene.id);
+        nextOrder.splice(currentIndex,1);
+        nextOrder.splice(Math.max(0,Math.min(nextOrder.length,candidate.index)),0,action.id);
+        if (api.setSceneOrder(nextOrder)) {
+          action.changed = true;
+          action.targetIndex = candidate.index;
+        }
+      }
+    }
+    drawEdges();
+  }
+
+  function finishReorderAction(action,canceled) {
+    if (!action || action.type !== 'reorder') return false;
+    const firstRects = captureNodeRects();
+    if (canceled && action.active && Array.isArray(action.startOrder)) {
+      api.setSceneOrder(action.startOrder);
+    }
+    pointerAction = null;
+    if (action.element) action.element.style.transform = '';
+    if (action.active) ignoreClickUntil = Date.now()+260;
+    renderNodes({firstRects});
+    drawEdges();
+    if (canceled) setStatus(t('Перестановка отменена.'));
+    else if (action.changed) setStatus(t('Порядок сцен обновлён.'));
+    else updateStatus();
+    return true;
+  }
+
+  function renderNodes(options = {}) {
     if (!nodesLayer) return;
     const scenes = getScenes();
     const empty = root.querySelector('[data-map-empty]');
     empty.hidden = scenes.length > 0;
-    if (!scenes.length) {
-      nodesLayer.innerHTML = '';
-      rebuildD3NodeQuadtree();
-      bindD3NodeDrag();
-      drawEdges();
-      return;
+    if (expandedSceneId && !scenes.some(scene => scene.id === expandedSceneId)) expandedSceneId = null;
+
+    const previousRects = options.firstRects || captureNodeRects();
+    const liveIds = new Set(scenes.map(scene => scene.id));
+    for (const [id,element] of nodeElements) {
+      if (!liveIds.has(id)) {
+        element.remove();
+        nodeElements.delete(id);
+      }
     }
-    const previousRects = new Map();
-    if (pointerAction && pointerAction.type === 'reorder' && pointerAction.active) {
-      nodesLayer.querySelectorAll('[data-node-id]').forEach(node => {
-        previousRects.set(node.dataset.nodeId,node.getBoundingClientRect());
-      });
-    }
-    const related = getRelatedSceneIds();
-    nodesLayer.innerHTML = scenes.map((scene,index) => {
-      const layout = layoutFor(scene.id);
-      const isDraggedNode = pointerAction && pointerAction.type === 'reorder' && pointerAction.active && pointerAction.id === scene.id;
-      const displayPosition = isDraggedNode ? {x:pointerAction.dragX,y:pointerAction.dragY} : layout;
-      const color = layout.color || '#5a4b45';
-      const classes = ['dmap-node'];
-      if (scene.id === pinnedSceneId) classes.push('is-pinned');
-      if (scene.id === hoveredSceneId) classes.push('is-hovered');
-      if (connectMode && scene.id === connectSourceId) classes.push('is-connect-source');
-      if (connectMode && connectSourceId && scene.id !== connectSourceId) classes.push('is-connect-target');
-      if (reorderMode) classes.push('is-reorder-mode');
-      if (pointerAction && pointerAction.type === 'reorder' && pointerAction.active && pointerAction.id === scene.id) classes.push('is-reorder-dragging');
-      if (related.active && !related.ids.has(scene.id) && !(connectMode && connectSourceId)) classes.push('is-dimmed');
-      if (related.ids.has(scene.id)) classes.push('is-related');
-      const count = Number(scene.itemsCount) || 0;
-      const previousDisabled = index === 0 ? ' disabled aria-disabled="true"' : '';
-      const nextDisabled = index === scenes.length-1 ? ' disabled aria-disabled="true"' : '';
-      const moveLeftLabel = t('Сдвинуть сцену влево');
-      const moveRightLabel = t('Сдвинуть сцену вправо');
-      return '<article class="' + classes.join(' ') + '" data-node-id="' + esc(scene.id) + '" tabindex="0" role="group" aria-label="' + esc(t('СЦЕНА') + ' ' + String(index+1).padStart(2,'0') + ' / ' + (scene.title || '')) + '" style="left:' + displayPosition.x + 'px;top:' + displayPosition.y + 'px;--node-accent:' + color + '">' +
-        '<div class="dmap-node-top"><span class="dmap-node-index">' + esc(t('СЦЕНА')) + ' ' + String(index+1).padStart(2,'0') + '</span><div class="dmap-node-order">' +
-          '<button type="button" class="dmap-node-order-btn" data-node-order="-1" data-order-scene="' + esc(scene.id) + '" aria-label="' + esc(moveLeftLabel) + '" title="' + esc(moveLeftLabel) + '"' + previousDisabled + '>←</button>' +
-          '<button type="button" class="dmap-node-order-btn" data-node-order="1" data-order-scene="' + esc(scene.id) + '" aria-label="' + esc(moveRightLabel) + '" title="' + esc(moveRightLabel) + '"' + nextDisabled + '>→</button>' +
-        '</div><span class="dmap-node-dot"></span><button type="button" class="dmap-node-menu" data-node-menu="' + esc(scene.id) + '" aria-label="' + esc(t('Меню сцены')) + '" title="' + esc(t('Меню сцены')) + '">···</button></div>' +
-        '<input class="dmap-node-title" data-node-title="' + esc(scene.id) + '" value="' + esc(scene.title || '') + '" aria-label="' + esc(t('Название сцены')) + '" maxlength="120">' +
-        '<div class="dmap-node-bottom"><span>' + esc(t('КАДРОВ')) + ' / ' + count + '</span><span class="dmap-node-id">' + esc(scene.id.slice(0,8)) + '</span></div>' +
-      '</article>';
-    }).join('');
+
+    const ordered = document.createDocumentFragment();
+    scenes.forEach((scene,index) => {
+      let node = nodeElements.get(scene.id);
+      if (!node) {
+        node = createNode(scene,index);
+        nodeElements.set(scene.id,node);
+      }
+      updateNodeContent(node,scene,index);
+      const dragged = pointerAction && pointerAction.type === 'reorder' && pointerAction.id === scene.id;
+      const position = dragged
+        ? {x:pointerAction.baseX,y:pointerAction.baseY}
+        : layoutFor(scene.id);
+      node.style.left = position.x + 'px';
+      node.style.top = position.y + 'px';
+      node.style.height = getNodeHeight(scene.id) + 'px';
+      if (dragged) {
+        node.style.transform = 'translate3d(' + (pointerAction.dragX-pointerAction.baseX) + 'px,' + (pointerAction.dragY-pointerAction.baseY) + 'px,0)';
+        node.style.zIndex = '12';
+      } else {
+        node.style.transform = '';
+        node.style.zIndex = '';
+      }
+      ordered.appendChild(node);
+    });
+    nodesLayer.appendChild(ordered);
     applyHighlight();
     rebuildD3NodeQuadtree();
     bindD3NodeDrag();
 
-    if (previousRects.size && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    if (!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
       const scale = Math.max(MIN_ZOOM,ui.view.zoom || 1);
       nodesLayer.querySelectorAll('[data-node-id]').forEach(node => {
+        if (pointerAction && pointerAction.type === 'reorder' && pointerAction.id === node.dataset.nodeId) return;
         const previous = previousRects.get(node.dataset.nodeId);
         if (!previous || typeof node.animate !== 'function') return;
         const current = node.getBoundingClientRect();
         const dx = (previous.left-current.left)/scale;
         const dy = (previous.top-current.top)/scale;
         if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
-        node.animate(
+        const prior = nodeAnimations.get(node);
+        if (prior) prior.cancel();
+        const animation = node.animate(
           [{transform:'translate(' + dx + 'px,' + dy + 'px)'},{transform:'translate(0,0)'}],
-          {duration:170,easing:'cubic-bezier(.2,.72,.25,1)'}
+          {duration:165,easing:'cubic-bezier(.2,.72,.25,1)'}
         );
+        nodeAnimations.set(node,animation);
       });
     }
   }
@@ -624,10 +722,9 @@
       d3NodeIndex = null;
       return;
     }
-    const excludedId = pointerAction && pointerAction.type === 'reorder' ? pointerAction.id : null;
-    const points = getScenes().filter(scene => scene.id !== excludedId).map(scene => {
+    const points = getScenes().map((scene,index) => {
       const point = layoutFor(scene.id);
-      return {id:scene.id,x:point.x + NODE_W/2,y:point.y + NODE_H/2};
+      return {id:scene.id,index,x:point.x+NODE_W/2,y:point.y+getNodeHeight(scene.id)/2};
     });
     d3NodeIndex = d3Quadtree()
       .x(point => point.x)
@@ -637,7 +734,7 @@
 
   function bindD3NodeDrag() {
     if (!d3DragReady || !d3Select || !d3DragBehavior || !nodesLayer) return;
-    d3Select(nodesLayer).selectAll('[data-node-id]').call(d3DragBehavior);
+    d3Select(nodesLayer).selectAll('[data-node-handle]').call(d3DragBehavior);
   }
 
   function d3EventToClient(event) {
@@ -658,114 +755,48 @@
 
   function startD3NodeDrag(event) {
     const source = event.sourceEvent || event;
-    const node = source.target && source.target.closest ? source.target.closest('[data-node-id]') : null;
+    const handle = source.target && source.target.closest ? source.target.closest('[data-node-handle]') : null;
+    const node = handle && handle.closest('[data-node-id]');
     if (!node || connectMode || spaceDown) return;
     const id = node.dataset.nodeId;
     if (!getScene(id)) return;
     const point = d3EventToClient(event);
     const position = layoutFor(id);
-    if (reorderMode) {
-      const rect = node.getBoundingClientRect();
-      const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
-      pointerAction = {
-        type:'reorder',
-        pointerId:null,
-        id,
-        startX:point.clientX,
-        startY:point.clientY,
-        grabOffsetX:(point.clientX-rect.left)/zoom,
-        grabOffsetY:(point.clientY-rect.top)/zoom,
-        dragX:position.x,
-        dragY:position.y,
-        startOrder:getScenes().map(scene => scene.id),
-        active:false,
-        changed:false
-      };
-      rebuildD3NodeQuadtree();
-    } else {
-      pointerAction = {
-        type:'node',
-        pointerId:null,
-        id,
-        element:node,
-        startX:point.clientX,
-        startY:point.clientY,
-        x:position.x,
-        y:position.y,
-        active:false
-      };
-    }
+    const rect = node.getBoundingClientRect();
+    const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
+    pointerAction = {
+      type:'reorder',
+      pointerId:null,
+      id,
+      element:node,
+      startX:point.clientX,
+      startY:point.clientY,
+      grabOffsetX:(point.clientX-rect.left)/zoom,
+      grabOffsetY:(point.clientY-rect.top)/zoom,
+      baseX:position.x,
+      baseY:position.y,
+      dragX:position.x,
+      dragY:position.y,
+      startOrder:getScenes().map(scene => scene.id),
+      targetIndex:getScenes().findIndex(scene => scene.id === id),
+      active:false,
+      changed:false
+    };
+    rebuildD3NodeQuadtree();
   }
 
   function moveD3NodeDrag(event) {
     const action = pointerAction;
-    if (!action || (action.type !== 'node' && action.type !== 'reorder')) return;
+    if (!action || action.type !== 'reorder') return;
     const point = d3EventToClient(event);
-    const dx = point.clientX-action.startX;
-    const dy = point.clientY-action.startY;
-    if (!action.active && Math.hypot(dx,dy)>4) action.active = true;
-    if (!action.active) return;
-
-    if (action.type === 'node') {
-      const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
-      const x = Math.max(0,action.x + dx/zoom);
-      const y = Math.max(0,action.y + dy/zoom);
-      action.element.style.left = x + 'px';
-      action.element.style.top = y + 'px';
-      const temporary = clone(mapData);
-      temporary.layout[action.id] = {...(temporary.layout[action.id] || {}),x,y};
-      const previous = mapData;
-      mapData = temporary;
-      updateEdgesForScene(action.id);
-      mapData = previous;
-      action.next = {x,y};
-      return;
-    }
-
-    const rect = viewport.getBoundingClientRect();
-    const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
-    const worldX = (point.clientX-rect.left-ui.view.x)/zoom;
-    const worldY = (point.clientY-rect.top-ui.view.y)/zoom;
-    action.dragX = Math.max(0,worldX-action.grabOffsetX);
-    action.dragY = Math.max(0,worldY-action.grabOffsetY);
-    const draggedNode = nodesLayer.querySelector('[data-node-id="' + CSS.escape(action.id) + '"]');
-    if (draggedNode) {
-      draggedNode.style.left = action.dragX + 'px';
-      draggedNode.style.top = action.dragY + 'px';
-    }
-    reorderAtPointer(point);
-    drawEdges();
+    updateReorderAtClientPoint(action,point.clientX,point.clientY);
   }
 
   function finishD3NodeDrag(event) {
     const action = pointerAction;
-    if (!action || (action.type !== 'node' && action.type !== 'reorder')) return;
+    if (!action || action.type !== 'reorder') return;
     const sourceType = event && event.sourceEvent ? event.sourceEvent.type : '';
-    const canceled = sourceType === 'touchcancel' || sourceType === 'pointercancel';
-    if (canceled) {
-      if (action.type === 'reorder') cancelReorderAction(action);
-      else {
-        pointerAction = null;
-        renderNodes();
-        drawEdges();
-      }
-      return;
-    }
-
-    pointerAction = null;
-    if (action.active) ignoreClickUntil = Date.now()+260;
-    if (action.type === 'node' && action.active && action.next) {
-      const next = clone(mapData);
-      next.layout[action.id] = {...(next.layout[action.id] || {}),x:action.next.x,y:action.next.y};
-      mapData = next;
-      api.setDirectorNodeMap(mapData);
-      rebuildD3NodeQuadtree();
-      drawEdges();
-      saveUIState();
-    } else if (action.type === 'reorder') {
-      render();
-      if (action.changed) setStatus(t('Порядок сцен обновлён.'));
-    }
+    finishReorderAction(action,sourceType === 'touchcancel' || sourceType === 'pointercancel');
   }
 
   async function setupD3NodeDrag() {
@@ -785,8 +816,8 @@
         .container(() => viewport)
         .filter(event => {
           const target = event.target;
-          if (!target || !target.closest || !target.closest('[data-node-id]')) return false;
-          if (target.closest('button,input,textarea,select') || connectMode || spaceDown) return false;
+          if (!target || !target.closest || !target.closest('[data-node-handle]')) return false;
+          if (target.closest('input,textarea,select') || connectMode || spaceDown) return false;
           return event.button == null || event.button === 0;
         })
         .on('start',startD3NodeDrag)
@@ -836,7 +867,7 @@
     const indexById = new Map(scenes.map((scene,index) => [scene.id,index]));
     const layouts = scenes.map(scene => layoutForDisplay(scene.id));
     const minTop = layouts.reduce((value,point) => Math.min(value,point.y),Infinity);
-    const maxBottom = layouts.reduce((value,point) => Math.max(value,point.y + NODE_H),-Infinity);
+    const maxBottom = scenes.reduce((value,scene) => Math.max(value,layoutForDisplay(scene.id).y + getNodeHeight(scene.id)),-Infinity);
     const edges = [];
 
     for (let index=0; index<scenes.length-1; index++) {
@@ -898,7 +929,7 @@
           : EDGE_PORT_INSET + index*(NODE_W-EDGE_PORT_INSET*2)/(count-1);
         endpoint.edge[endpoint.role + 'Point'] = {
           x:layout.x + offset,
-          y:layout.y + (side === 'top' ? 0 : NODE_H)
+          y:layout.y + (side === 'top' ? 0 : getNodeHeight(sceneId))
         };
       });
     });
@@ -948,7 +979,7 @@
     const minNodeX = layouts.reduce((value,point) => Math.min(value,point.x),Infinity);
     const maxNodeX = layouts.reduce((value,point) => Math.max(value,point.x + NODE_W),-Infinity);
     const minNodeY = layouts.reduce((value,point) => Math.min(value,point.y),Infinity);
-    const maxNodeY = layouts.reduce((value,point) => Math.max(value,point.y + NODE_H),-Infinity);
+    const maxNodeY = scenes.reduce((value,scene) => Math.max(value,layoutForDisplay(scene.id).y + getNodeHeight(scene.id)),-Infinity);
     const topLaneY = lanePlan.backwardCount
       ? lanePlan.minTop - EDGE_LANE_CLEARANCE - (lanePlan.backwardCount-1)*EDGE_LANE_GAP
       : minNodeY;
@@ -974,7 +1005,7 @@
         left:point.x-EDGE_NODE_CLEARANCE,
         top:point.y-EDGE_NODE_CLEARANCE,
         right:point.x+NODE_W+EDGE_NODE_CLEARANCE,
-        bottom:point.y+NODE_H+EDGE_NODE_CLEARANCE
+        bottom:point.y+getNodeHeight(scene.id)+EDGE_NODE_CLEARANCE
       };
     });
 
@@ -1270,13 +1301,17 @@
 
   function onViewportClick(event) {
     if (Date.now() < ignoreClickUntil) return;
-    const orderButton = event.target.closest('[data-node-order]');
-    if (orderButton) {
-      const sceneId = orderButton.dataset.orderScene;
-      const delta = Number(orderButton.dataset.nodeOrder);
-      if (sceneId && (delta === -1 || delta === 1) && !orderButton.disabled) api.moveScene(sceneId,delta);
-      event.preventDefault();
-      event.stopPropagation();
+    const expandButton = event.target.closest('[data-node-expand]');
+    if (expandButton) {
+      const id = expandButton.dataset.nodeExpand;
+      expandedSceneId = expandedSceneId === id ? null : id;
+      renderNodes();
+      drawEdges();
+      return;
+    }
+    const shot = event.target.closest('[data-open-media]');
+    if (shot) {
+      if (typeof api.openMediaDetail === 'function') api.openMediaDetail(shot.dataset.openMedia,shot.dataset.openScene || null);
       return;
     }
     const menuButton = event.target.closest('[data-node-menu]');
@@ -1289,12 +1324,11 @@
     const node = event.target.closest('[data-node-id]');
     if (node) {
       const id = node.dataset.nodeId;
-      if (event.target.closest('input,button')) return;
-      if (connectMode) {
+      if (connectMode && !event.target.closest('[data-node-handle],[data-node-expand],[data-node-menu]')) {
         chooseConnectionNode(id);
         return;
       }
-      if (reorderMode) return;
+      if (event.target.closest('input,button,textarea,select')) return;
       pinnedSceneId = pinnedSceneId === id ? null : id;
       selectedConnectionId = null;
       applyHighlight();
@@ -1339,99 +1373,49 @@
       event.preventDefault();
       return;
     }
-    const node = event.target.closest('[data-node-id]');
-    if (node) {
-      if (d3DragReady) return;
-      if (event.button !== 0 || event.target.closest('button,input,textarea,select')) return;
-      if (connectMode) return;
-      if (!reorderMode && !spaceDown) {
-        const id = node.dataset.nodeId;
-        const position = layoutFor(id);
-        pointerAction = {
-          type:'node',
-          pointerId:event.pointerId,
-          id,
-          element:node,
-          startX:event.clientX,
-          startY:event.clientY,
-          x:position.x,
-          y:position.y,
-          active:false
-        };
-        node.setPointerCapture(event.pointerId);
-        event.preventDefault();
-      } else if (reorderMode) {
-        const nodeRect = node.getBoundingClientRect();
-        const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
-        pointerAction = {
-          type:'reorder',
-          pointerId:event.pointerId,
-          id:node.dataset.nodeId,
-          startX:event.clientX,
-          startY:event.clientY,
-          grabOffsetX:(event.clientX-nodeRect.left)/zoom,
-          grabOffsetY:(event.clientY-nodeRect.top)/zoom,
-          dragX:layoutFor(node.dataset.nodeId).x,
-          dragY:layoutFor(node.dataset.nodeId).y,
-          startOrder:getScenes().map(scene => scene.id),
-          active:false,
-          changed:false
-        };
-        viewport.setPointerCapture(event.pointerId);
-        event.preventDefault();
-      }
-      return;
-    }
+
+    const handle = event.target.closest('[data-node-handle]');
+    if (!handle || d3DragReady || event.button !== 0 || connectMode) return;
+    const node = handle.closest('[data-node-id]');
+    if (!node) return;
+    const id = node.dataset.nodeId;
+    const point = layoutFor(id);
+    const rect = node.getBoundingClientRect();
+    const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
+    pointerAction = {
+      type:'reorder',
+      pointerId:event.pointerId,
+      id,
+      element:node,
+      startX:event.clientX,
+      startY:event.clientY,
+      grabOffsetX:(event.clientX-rect.left)/zoom,
+      grabOffsetY:(event.clientY-rect.top)/zoom,
+      baseX:point.x,
+      baseY:point.y,
+      dragX:point.x,
+      dragY:point.y,
+      startOrder:getScenes().map(scene => scene.id),
+      targetIndex:getScenes().findIndex(scene => scene.id === id),
+      active:false,
+      changed:false
+    };
+    viewport.setPointerCapture(event.pointerId);
+    event.preventDefault();
   }
 
   function onPointerMove(event) {
     if (!pointerAction || event.pointerId !== pointerAction.pointerId) return;
-    const dx = event.clientX - pointerAction.startX;
-    const dy = event.clientY - pointerAction.startY;
-    if (!pointerAction.active && Math.hypot(dx,dy) > 4) pointerAction.active = true;
-    if (pointerAction.type === 'window') {
-      ui.left = pointerAction.left + dx;
-      ui.top = pointerAction.top + dy;
-      const width = root.getBoundingClientRect().width;
-      const height = root.getBoundingClientRect().height;
-      ui.left = Math.min(window.innerWidth-width-8, Math.max(8, ui.left));
-      ui.top = Math.min(window.innerHeight-height-8, Math.max(8, ui.top));
-      root.style.left = ui.left + 'px';
-      root.style.top = ui.top + 'px';
-      return;
-    }
+    const dx = event.clientX-pointerAction.startX;
+    const dy = event.clientY-pointerAction.startY;
+    if (!pointerAction.active && Math.hypot(dx,dy)>4) pointerAction.active = true;
     if (!pointerAction.active) return;
     if (pointerAction.type === 'pan') {
-      ui.view.x = pointerAction.x + dx;
-      ui.view.y = pointerAction.y + dy;
+      ui.view.x = pointerAction.x+dx;
+      ui.view.y = pointerAction.y+dy;
       applyView();
-    } else if (pointerAction.type === 'node') {
-      const x = Math.max(0, pointerAction.x + dx / ui.view.zoom);
-      const y = Math.max(0, pointerAction.y + dy / ui.view.zoom);
-      pointerAction.element.style.left = x + 'px';
-      pointerAction.element.style.top = y + 'px';
-      const temp = clone(mapData);
-      temp.layout[pointerAction.id] = {...(temp.layout[pointerAction.id] || {}),x,y};
-      const previous = mapData;
-      mapData = temp;
-      updateEdgesForScene(pointerAction.id);
-      mapData = previous;
-      pointerAction.next = {x,y};
     } else if (pointerAction.type === 'reorder') {
-      const rect = viewport.getBoundingClientRect();
-      const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
-      const worldX = (event.clientX-rect.left-ui.view.x)/zoom;
-      const worldY = (event.clientY-rect.top-ui.view.y)/zoom;
-      pointerAction.dragX = Math.max(0,worldX-pointerAction.grabOffsetX);
-      pointerAction.dragY = Math.max(0,worldY-pointerAction.grabOffsetY);
-      const draggedNode = Array.from(nodesLayer.querySelectorAll('[data-node-id]'))
-        .find(node => node.dataset.nodeId === pointerAction.id);
-      if (draggedNode) {
-        draggedNode.style.left = pointerAction.dragX + 'px';
-        draggedNode.style.top = pointerAction.dragY + 'px';
-      }
-      reorderAtPointer(event);
-      drawEdges();
+      updateReorderAtClientPoint(pointerAction,event.clientX,event.clientY);
     }
   }
 
@@ -1507,36 +1491,17 @@
   function onPointerUp(event) {
     if (!pointerAction || event.pointerId !== pointerAction.pointerId) return;
     const action = pointerAction;
-    pointerAction = null;
-    if (action.active) ignoreClickUntil = Date.now() + 260;
-    if (action.type === 'node' && action.active && action.next) {
-      const next = clone(mapData);
-      next.layout[action.id] = {...(next.layout[action.id] || {}),x:action.next.x,y:action.next.y};
-      mapData = next;
-      api.setDirectorNodeMap(mapData);
-      rebuildD3NodeQuadtree();
-      drawEdges();
-      saveUIState();
-    } else if (action.type === 'pan' && action.active) {
-      saveUIState();
-    } else if (action.type === 'reorder') {
-      // The source node follows the pointer while dragging; on release it
-      // settles into its committed order slot.
-      render();
-      if (action.changed) setStatus(t('Порядок сцен обновлён.'));
-    } else if (action.type === 'window') {
-      saveUIState();
+    if (action.type === 'reorder') {
+      finishReorderAction(action,false);
+      return;
     }
+    pointerAction = null;
+    if (action.type === 'pan' && action.active) saveUIState();
   }
 
   function cancelReorderAction(action) {
     if (!action || action.type !== 'reorder') return false;
-    pointerAction = null;
-    if (action.active && Array.isArray(action.startOrder)) {
-      api.setSceneOrder(action.startOrder);
-      ignoreClickUntil = Date.now() + 260;
-      setStatus(t('Перестановка отменена.'));
-    }
+    finishReorderAction(action,true);
     return true;
   }
 
@@ -1633,13 +1598,13 @@
     const next = clone(mapData);
     scenes.forEach((scene,index) => {
       const previous = next.layout[scene.id] || {};
-      next.layout[scene.id] = {...previous,x:72 + index*GRID_X,y:100};
+      next.layout[scene.id] = {...previous,x:ORIGIN_X+index*GRID_X,y:ORIGIN_Y};
     });
     mapData = next;
     api.setDirectorNodeMap(mapData);
     render();
     fitToView();
-    setStatus(t('Ноды расположены в основном порядке.'));
+    setStatus(t('Сцены выстроены в горизонтальную последовательность.'));
   }
 
   function startConnectionMode() {
@@ -1912,8 +1877,6 @@
   }
 
   function onWindowResize() {
-    if (window.innerWidth <= 760) return;
-    clampWindow();
     applyView();
     scheduleFitToView();
     saveUIState();
@@ -1931,7 +1894,8 @@
   }
 
   function init() {
-    if (root || window.innerWidth <= 760) return;
+    if (root) return;
+    mapData = api.getDirectorNodeMap() || {schemaVersion:1,layout:{},connections:[]};
     buildUI();
     lastSceneSignature = getSceneSignature();
     fitInitialViewIfNeeded();
