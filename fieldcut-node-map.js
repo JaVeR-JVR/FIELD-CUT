@@ -526,8 +526,11 @@
     if (connectSourceId && !getScene(connectSourceId)) cancelConnectionMode();
     if (selectedConnectionId && !(mapData.connections || []).some(connection => connection.id === selectedConnectionId)) selectedConnectionId = null;
     render();
-    if (structureChanged) scheduleFitToView();
-    else fitInitialViewIfNeeded();
+    if (structureChanged) {
+      // A live D3/native reorder changes scene IDs in the model on every
+      // threshold crossing. Do not recenter the viewport underneath the drag.
+      if (!(pointerAction && pointerAction.type === 'reorder' && pointerAction.active)) scheduleFitToView();
+    } else fitInitialViewIfNeeded();
   }
 
   function render() {
