@@ -225,6 +225,6 @@
 #fieldcutDirectorNodeMap .dmap-crumb:hover,#fieldcutDirectorNodeMap .dmap-crumb:focus-visible{color:#c52335}
 #fieldcutDirectorNodeMap .dmap-crumb[aria-current="page"]{color:#d5c6bf}
 #fieldcutDirectorNodeMap .dmap-crumb-separator{flex:none;color:#655751;font:7px var(--mono)}
-#fieldcutDirectorNodeMap .dmap-structure-dialog .dmap-field[hidden]{display:none!important}
-#fieldcutDirectorNodeMap .dmap-structure-dialog .dmap-field input,#fieldcutDirectorNodeMap .dmap-structure-dialog .dmap-field select{width:100%;min-height:34px;padding:7px 8px;border:1px solid #4a3b36;background:#0d0b0b;color:#f2ece5;font-size:11px}
+.dmap-structure-dialog .dmap-field[hidden]{display:none!important}
+.dmap-structure-dialog .dmap-field input,.dmap-structure-dialog .dmap-field select{width:100%;min-height:34px;padding:7px 8px;border:1px solid #4a3b36;background:#0d0b0b;color:#f2ece5;font-size:11px}
 @media(max-width:760px){#fieldcutDirectorNodeMap .dmap-foot{align-items:flex-start;flex-direction:column;gap:5px}#fieldcutDirectorNodeMap .dmap-breadcrumbs{justify-content:flex-start;max-width:100%;width:100%}}

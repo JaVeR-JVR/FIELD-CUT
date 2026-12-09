@@ -518,7 +518,7 @@
       deleteScene: id => deleteScene(id),
       moveScene: (id,delta) => moveScene(id,delta),
       reorderScene: (sourceId,targetId,after) => reorderScene(sourceId,targetId,after),
-      setSceneOrder: sceneIds => setSceneOrder(sceneIds),
+      setSceneOrder: (sceneIds,parentGroupId) => setSceneOrder(sceneIds,parentGroupId),
       addGeneratedMedia: async (meta,blob) => putMedia({...meta,blob}),
       refresh: () => { updateCameraFilter(); renderAll(); updateStorageInfo(); scheduleSave(); },
       getFolders: () => mediaFolders.map(f=>({...f})),
