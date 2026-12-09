@@ -731,6 +731,7 @@
       draggedNode.style.top = action.dragY + 'px';
     }
     reorderAtPointer(point);
+    drawEdges();
   }
 
   function finishD3NodeDrag(event) {
@@ -1427,6 +1428,7 @@
         draggedNode.style.top = pointerAction.dragY + 'px';
       }
       reorderAtPointer(event);
+      drawEdges();
     }
   }
 
