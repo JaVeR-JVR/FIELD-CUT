@@ -153,10 +153,15 @@
       ? mapData.layout[id] : {x:72,y:100,color:null};
   }
 
+  function layoutForDisplay(id) {
+    const point = layoutFor(id);
+    return pointerAction && pointerAction.type === 'reorder' && pointerAction.active && pointerAction.id === id
+      ? {...point,x:pointerAction.dragX,y:pointerAction.dragY}
+      : point;
+  }
+
   function getNodeCenter(id) {
-    const point = pointerAction && pointerAction.type === 'reorder' && pointerAction.id === id
-      ? {x:pointerAction.dragX,y:pointerAction.dragY}
-      : layoutFor(id);
+    const point = layoutForDisplay(id);
     return {x:point.x + NODE_W / 2, y:point.y + NODE_H / 2};
   }
 
@@ -541,6 +546,8 @@
     empty.hidden = scenes.length > 0;
     if (!scenes.length) {
       nodesLayer.innerHTML = '';
+      rebuildD3NodeQuadtree();
+      bindD3NodeDrag();
       drawEdges();
       return;
     }
@@ -823,7 +830,7 @@
 
   function getConnectionLanePlan(scenes) {
     const indexById = new Map(scenes.map((scene,index) => [scene.id,index]));
-    const layouts = scenes.map(scene => layoutFor(scene.id));
+    const layouts = scenes.map(scene => layoutForDisplay(scene.id));
     const minTop = layouts.reduce((value,point) => Math.min(value,point.y),Infinity);
     const maxBottom = layouts.reduce((value,point) => Math.max(value,point.y + NODE_H),-Infinity);
     const edges = [];
@@ -874,7 +881,7 @@
       const separator = key.lastIndexOf('\u0000');
       const sceneId = key.slice(0,separator);
       const side = key.slice(separator+1);
-      const layout = layoutFor(sceneId);
+      const layout = layoutForDisplay(sceneId);
       endpoints.sort((a,b) =>
         a.otherIndex-b.otherIndex ||
         a.edge.key.localeCompare(b.edge.key) ||
@@ -933,7 +940,7 @@
 
   function getMapBounds(scenes,lanePlan) {
     if (!scenes.length) return {minX:-EDGE_ROUTE_MARGIN,maxX:1600,minY:-EDGE_ROUTE_MARGIN,maxY:900};
-    const layouts = scenes.map(scene => layoutFor(scene.id));
+    const layouts = scenes.map(scene => layoutForDisplay(scene.id));
     const minNodeX = layouts.reduce((value,point) => Math.min(value,point.x),Infinity);
     const maxNodeX = layouts.reduce((value,point) => Math.max(value,point.x + NODE_W),-Infinity);
     const minNodeY = layouts.reduce((value,point) => Math.min(value,point.y),Infinity);
@@ -958,7 +965,7 @@
     const lanePlan = getConnectionLanePlan(scenes);
     const bounds = getMapBounds(scenes,lanePlan);
     const obstacles = scenes.map(scene => {
-      const point = layoutFor(scene.id);
+      const point = layoutForDisplay(scene.id);
       return {
         left:point.x-EDGE_NODE_CLEARANCE,
         top:point.y-EDGE_NODE_CLEARANCE,
