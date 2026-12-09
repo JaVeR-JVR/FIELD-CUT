@@ -28,14 +28,14 @@
   background-image:radial-gradient(#493d38 0.65px,transparent 0.65px);background-size:18px 18px;cursor:default;touch-action:none;outline:none}
 .dmap-viewport.is-pan-ready{cursor:grab}
 .dmap-world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
-.dmap-svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.dmap-svg{position:absolute;left:0;top:0;z-index:1;overflow:visible;pointer-events:none}
 .dmap-primary-edges,.dmap-extra-edges{overflow:visible}
 .dmap-edge{vector-effect:non-scaling-stroke}
 .dmap-extra-edge{pointer-events:stroke;cursor:pointer;transition:opacity .12s,stroke-width .12s}
 .dmap-extra-edge:hover,.dmap-extra-edge.is-selected{filter:drop-shadow(0 0 3px #ffffff66)}
 .dmap-edge-arrow{pointer-events:none}
 .dmap-edge-label{font:8px var(--mono);paint-order:stroke;stroke:#0b0a0a;stroke-width:4px;stroke-linejoin:round;pointer-events:none}
-.dmap-nodes{position:absolute;inset:0;pointer-events:none}
+.dmap-nodes{position:absolute;inset:0;z-index:2;pointer-events:none}
 .dmap-node{position:absolute;width:232px;height:112px;padding:10px 11px 8px;border:1px solid #55453f;border-top:2px solid var(--node-accent,#5a4b45);
   background:#161211;box-shadow:0 8px 22px #0008;pointer-events:auto;user-select:none;transition:opacity .12s,border-color .12s,box-shadow .12s,background .12s}
 .dmap-node:hover{border-color:#9c7772;box-shadow:0 12px 28px #000b}
