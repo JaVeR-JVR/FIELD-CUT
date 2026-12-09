@@ -597,6 +597,8 @@
   }
 
   function updateReorderAtClientPoint(action,clientX,clientY) {
+    if (!action.active && Math.hypot(clientX-action.startX,clientY-action.startY)>4) action.active = true;
+    if (!action.active) return;
     const rect = viewport.getBoundingClientRect();
     const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
     const worldX = (clientX-rect.left-viewport.clientLeft-ui.view.x)/zoom;
