@@ -134,28 +134,76 @@
   #fieldcutDirectorNodeMap,.dmap-context-menu,.dmap-dialog,.dmap-hidden-color{display:none!important}
 }
 
-/* Only the director command strip stays pinned; the node canvas scrolls with the page. */
+
+/* FIELD CUT / one pinned director panel. The page no longer scrolls inside the map. */
 #fieldcutDirectorNodeMap{
-  position:static;top:auto;z-index:auto;display:contents;
-  width:auto;margin:0;border:0;background:transparent;box-shadow:none;
+  position:sticky;
+  top:67px;
+  z-index:29;
+  display:flex;
+  flex-direction:column;
+  width:min(1440px,calc(100% - 36px));
+  min-width:0;
+  margin:0 auto 18px;
+  border:1px solid #55453f;
+  background:#100e0e;
+  color:#f5f1ed;
+  box-shadow:0 12px 36px #0008;
 }
 #fieldcutDirectorNodeMap .dmap-sticky{
-  position:sticky;top:67px;z-index:31;
-  width:min(1440px,calc(100% - 36px));margin:0 auto;
-  border:1px solid #55453f;border-bottom:0;
-  background:#100e0e;box-shadow:0 12px 36px #0008;
+  position:static;
+  top:auto;
+  z-index:auto;
+  width:auto;
+  margin:0;
+  border:0;
+  background:transparent;
+  box-shadow:none;
 }
 #fieldcutDirectorNodeMap .dmap-body{
-  display:block;width:min(1440px,calc(100% - 36px));margin:0 auto 18px;
-  border:1px solid #55453f;border-top:0;
-  background:#100e0e;box-shadow:0 12px 36px #0008;
+  display:block;
+  width:auto;
+  margin:0;
+  border:0;
+  background:transparent;
+  box-shadow:none;
 }
 #fieldcutDirectorNodeMap.is-collapsed .dmap-body{display:none!important}
+#fieldcutDirectorNodeMap .dmap-viewport{
+  overflow:hidden!important;
+  overscroll-behavior:none;
+  touch-action:pan-y;
+  scrollbar-width:none!important;
+}
+#fieldcutDirectorNodeMap .dmap-viewport::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
+#fieldcutDirectorNodeMap .dmap-node-connect{
+  display:grid;
+  place-items:center;
+  width:22px;
+  height:21px;
+  flex:none;
+  padding:0;
+  border:1px solid #715054;
+  background:#211719;
+  color:#e7a2b0;
+  font:12px var(--mono);
+  line-height:1;
+  cursor:pointer;
+}
+#fieldcutDirectorNodeMap .dmap-node-connect:hover,
+#fieldcutDirectorNodeMap .dmap-node-connect:focus-visible{
+  border-color:#e7a2b0;
+  background:#321c22;
+  color:#fff;
+}
+#fieldcutDirectorNodeMap .dmap-node-top{gap:5px}
 @media(max-width:1050px){
-  #fieldcutDirectorNodeMap .dmap-sticky,
-  #fieldcutDirectorNodeMap .dmap-body{width:calc(100% - 24px)}
+  #fieldcutDirectorNodeMap{width:calc(100% - 24px)}
 }
 @media(max-width:760px){
-  #fieldcutDirectorNodeMap .dmap-sticky{top:60px;width:calc(100% - 16px)}
-  #fieldcutDirectorNodeMap .dmap-body{width:calc(100% - 16px);margin-bottom:12px}
+  #fieldcutDirectorNodeMap{top:60px;width:calc(100% - 16px);margin-bottom:12px}
+  #fieldcutDirectorNodeMap .dmap-toolbar{flex-direction:column;align-items:stretch}
+  #fieldcutDirectorNodeMap .dmap-tools-primary,
+  #fieldcutDirectorNodeMap .dmap-tools-secondary{width:100%;justify-content:flex-start}
+  #fieldcutDirectorNodeMap .dmap-viewport{height:260px;min-height:220px}
 }
