@@ -237,7 +237,8 @@
 
   function bringToFront() {
     if (!root) return;
-    root.style.zIndex = '120';
+    const sticky = root.querySelector('[data-map-sticky]');
+    if (sticky) sticky.style.zIndex = '32';
   }
 
   function buildUI() {
@@ -246,6 +247,7 @@
     root.className = 'dmap-window';
     root.setAttribute('aria-label',t('Нодовая карта'));
     root.innerHTML =
+      '<div class="dmap-sticky" data-map-sticky>' +
       '<header class="dmap-head">' +
         '<div class="dmap-head-copy"><span class="dmap-mark">FC</span><div><strong data-window-title>' + esc(t('Нодовая карта')) + '</strong><small>FIELD CUT / ' + esc(t('ГОРИЗОНТАЛЬНАЯ ПОСЛЕДОВАТЕЛЬНОСТЬ СЦЕН')) + '</small></div></div>' +
         '<div class="dmap-head-actions"><span class="dmap-head-status" data-engine-status>LOADING D3 / QUADTREE</span><button type="button" class="dmap-icon-btn" data-action="collapse" aria-expanded="true" aria-label="' + esc(t('Свернуть карту')) + '" title="' + esc(t('Свернуть карту')) + '">−</button></div>' +
@@ -266,6 +268,8 @@
           '<button class="dmap-tool" data-action="reset">Сброс масштаба</button>' +
         '</div>' +
       '</div>' +
+      '</div>' +
+      '<div class="dmap-body" data-map-body role="region" aria-label="' + esc(t('Рабочая область нодовой карты')) + '">' +
       '<div class="dmap-viewport" data-map-viewport tabindex="0" aria-label="' + esc(t('Горизонтальная последовательность сцен')) + '">' +
         '<div class="dmap-world" data-map-world>' +
           '<svg class="dmap-svg" data-map-svg aria-hidden="true"><g class="dmap-primary-edges" data-primary-edges></g><g class="dmap-extra-edges" data-extra-edges></g></svg>' +
@@ -273,7 +277,8 @@
         '</div>' +
         '<div class="dmap-empty-overlay" data-map-empty hidden>' + esc(t('Добавь сцену, чтобы увидеть монтажную последовательность.')) + '</div>' +
       '</div>' +
-      '<footer class="dmap-foot"><span data-map-status></span><span class="dmap-shortcuts">' + esc(t('⠿ ПЕРЕТАСКИВАЙ ДЛЯ ПЕРЕСТАНОВКИ · ПРОБЕЛ + DRAG / PAN · CTRL/CMD + КОЛЕСО / ZOOM')) + '</span></footer>';
+      '<footer class="dmap-foot"><span data-map-status></span><span class="dmap-shortcuts">' + esc(t('⠿ ПЕРЕТАСКИВАЙ ДЛЯ ПЕРЕСТАНОВКИ · ПРОБЕЛ + DRAG / PAN · CTRL/CMD + КОЛЕСО / ZOOM')) + '</span></footer>' +
+      '</div>';
 
     const connectionDialog = document.createElement('dialog');
     connectionDialog.id = 'fieldcutConnectionDialog';
