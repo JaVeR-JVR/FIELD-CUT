@@ -47,6 +47,12 @@
   let spaceDown = false;
   let ignoreClickUntil = 0;
   let saveUiFrame = 0;
+  let d3DragReady = false;
+  let d3DragBehavior = null;
+  let d3Select = null;
+  let d3Quadtree = null;
+  let d3NodeIndex = null;
+  let d3LoadPromise = null;
 
   const t = value => window.FIELD_CUT_I18N && window.FIELD_CUT_I18N.t
     ? window.FIELD_CUT_I18N.t(value) : value;
@@ -253,7 +259,7 @@
     root.innerHTML =
       '<header class="dmap-head" data-window-drag>' +
         '<div class="dmap-head-copy"><span class="dmap-mark">FC</span><div><strong data-window-title>' + esc(t('Нодовая карта')) + '</strong><small>FIELD CUT / ' + esc(t('СТРУКТУРА ПРОЕКТА')) + '</small></div></div>' +
-        '<div class="dmap-head-actions"><span class="dmap-head-status">DIRECTOR / 001</span><button class="dmap-icon-btn" data-action="collapse" aria-label="' + esc(t('Свернуть карту')) + '" title="' + esc(t('Свернуть карту')) + '">—</button></div>' +
+        '<div class="dmap-head-actions"><span class="dmap-head-status" data-engine-status>DIRECTOR / 001</span><button class="dmap-icon-btn" data-action="collapse" aria-label="' + esc(t('Свернуть карту')) + '" title="' + esc(t('Свернуть карту')) + '">—</button></div>' +
       '</header>' +
       '<div class="dmap-toolbar">' +
         '<div class="dmap-tools-primary">' +
@@ -342,6 +348,7 @@
     }
     updateToolbar();
     render();
+    setupD3NodeDrag();
   }
 
   function bindEvents() {
@@ -573,6 +580,8 @@
       '</article>';
     }).join('');
     applyHighlight();
+    rebuildD3NodeQuadtree();
+    bindD3NodeDrag();
 
     if (previousRects.size && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
       const scale = Math.max(MIN_ZOOM,ui.view.zoom || 1);
@@ -589,6 +598,215 @@
         );
       });
     }
+  }
+
+  function importModuleWithTimeout(specifier,timeoutMs) {
+    let timeoutId = 0;
+    const load = import(specifier);
+    const timeout = new Promise((resolve,reject) => {
+      timeoutId = window.setTimeout(() => reject(new Error('D3 import timed out: ' + specifier)),timeoutMs || 10000);
+    });
+    return Promise.race([load,timeout]).finally(() => window.clearTimeout(timeoutId));
+  }
+
+  function rebuildD3NodeQuadtree() {
+    if (typeof d3Quadtree !== 'function') {
+      d3NodeIndex = null;
+      return;
+    }
+    const excludedId = pointerAction && pointerAction.type === 'reorder' ? pointerAction.id : null;
+    const points = getScenes().filter(scene => scene.id !== excludedId).map(scene => {
+      const point = layoutFor(scene.id);
+      return {id:scene.id,x:point.x + NODE_W/2,y:point.y + NODE_H/2};
+    });
+    d3NodeIndex = d3Quadtree()
+      .x(point => point.x)
+      .y(point => point.y)
+      .addAll(points);
+  }
+
+  function bindD3NodeDrag() {
+    if (!d3DragReady || !d3Select || !d3DragBehavior || !nodesLayer) return;
+    d3Select(nodesLayer).selectAll('[data-node-id]').call(d3DragBehavior);
+  }
+
+  function d3EventToClient(event) {
+    const source = event && event.sourceEvent ? event.sourceEvent : event;
+    const touch = source && source.changedTouches && source.changedTouches[0]
+      ? source.changedTouches[0]
+      : (source && source.touches && source.touches[0] ? source.touches[0] : null);
+    const pointer = touch || source;
+    if (pointer && Number.isFinite(pointer.clientX) && Number.isFinite(pointer.clientY)) {
+      return {clientX:pointer.clientX,clientY:pointer.clientY};
+    }
+    const rect = viewport.getBoundingClientRect();
+    return {
+      clientX:rect.left + viewport.clientLeft + (Number(event && event.x) || 0),
+      clientY:rect.top + viewport.clientTop + (Number(event && event.y) || 0)
+    };
+  }
+
+  function startD3NodeDrag(event) {
+    const source = event.sourceEvent || event;
+    const node = source.target && source.target.closest ? source.target.closest('[data-node-id]') : null;
+    if (!node || connectMode || spaceDown) return;
+    const id = node.dataset.nodeId;
+    if (!getScene(id)) return;
+    const point = d3EventToClient(event);
+    const position = layoutFor(id);
+    if (reorderMode) {
+      const rect = node.getBoundingClientRect();
+      const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
+      pointerAction = {
+        type:'reorder',
+        pointerId:null,
+        id,
+        startX:point.clientX,
+        startY:point.clientY,
+        grabOffsetX:(point.clientX-rect.left)/zoom,
+        grabOffsetY:(point.clientY-rect.top)/zoom,
+        dragX:position.x,
+        dragY:position.y,
+        startOrder:getScenes().map(scene => scene.id),
+        active:false,
+        changed:false
+      };
+      rebuildD3NodeQuadtree();
+    } else {
+      pointerAction = {
+        type:'node',
+        pointerId:null,
+        id,
+        element:node,
+        startX:point.clientX,
+        startY:point.clientY,
+        x:position.x,
+        y:position.y,
+        active:false
+      };
+    }
+  }
+
+  function moveD3NodeDrag(event) {
+    const action = pointerAction;
+    if (!action || (action.type !== 'node' && action.type !== 'reorder')) return;
+    const point = d3EventToClient(event);
+    const dx = point.clientX-action.startX;
+    const dy = point.clientY-action.startY;
+    if (!action.active && Math.hypot(dx,dy)>4) action.active = true;
+    if (!action.active) return;
+
+    if (action.type === 'node') {
+      const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
+      const x = Math.max(0,action.x + dx/zoom);
+      const y = Math.max(0,action.y + dy/zoom);
+      action.element.style.left = x + 'px';
+      action.element.style.top = y + 'px';
+      const temporary = clone(mapData);
+      temporary.layout[action.id] = {...(temporary.layout[action.id] || {}),x,y};
+      const previous = mapData;
+      mapData = temporary;
+      updateEdgesForScene(action.id);
+      mapData = previous;
+      action.next = {x,y};
+      return;
+    }
+
+    const rect = viewport.getBoundingClientRect();
+    const zoom = Math.max(MIN_ZOOM,ui.view.zoom || 1);
+    const worldX = (point.clientX-rect.left-ui.view.x)/zoom;
+    const worldY = (point.clientY-rect.top-ui.view.y)/zoom;
+    action.dragX = Math.max(0,worldX-action.grabOffsetX);
+    action.dragY = Math.max(0,worldY-action.grabOffsetY);
+    const draggedNode = nodesLayer.querySelector('[data-node-id="' + CSS.escape(action.id) + '"]');
+    if (draggedNode) {
+      draggedNode.style.left = action.dragX + 'px';
+      draggedNode.style.top = action.dragY + 'px';
+    }
+    reorderAtPointer(point);
+  }
+
+  function finishD3NodeDrag(event) {
+    const action = pointerAction;
+    if (!action || (action.type !== 'node' && action.type !== 'reorder')) return;
+    const sourceType = event && event.sourceEvent ? event.sourceEvent.type : '';
+    const canceled = sourceType === 'touchcancel' || sourceType === 'pointercancel';
+    if (canceled) {
+      if (action.type === 'reorder') cancelReorderAction(action);
+      else {
+        pointerAction = null;
+        renderNodes();
+        drawEdges();
+      }
+      return;
+    }
+
+    pointerAction = null;
+    if (action.active) ignoreClickUntil = Date.now()+260;
+    if (action.type === 'node' && action.active && action.next) {
+      const next = clone(mapData);
+      next.layout[action.id] = {...(next.layout[action.id] || {}),x:action.next.x,y:action.next.y};
+      mapData = next;
+      api.setDirectorNodeMap(mapData);
+      rebuildD3NodeQuadtree();
+      drawEdges();
+      saveUIState();
+    } else if (action.type === 'reorder') {
+      render();
+      if (action.changed) setStatus(t('Порядок сцен обновлён.'));
+    }
+  }
+
+  async function setupD3NodeDrag() {
+    if (d3LoadPromise) return d3LoadPromise;
+    d3LoadPromise = Promise.all([
+      importModuleWithTimeout('https://esm.sh/d3-drag@3.0.0',10000),
+      importModuleWithTimeout('https://esm.sh/d3-selection@3.0.0',10000),
+      importModuleWithTimeout('https://esm.sh/d3-quadtree@3.0.1',10000)
+    ]).then(([dragModule,selectionModule,spatialModule]) => {
+      const drag = dragModule.drag;
+      d3Select = selectionModule.select;
+      d3Quadtree = spatialModule.quadtree;
+      if (typeof drag !== 'function' || typeof d3Select !== 'function' || typeof d3Quadtree !== 'function') {
+        throw new Error('D3 drag, selection or quadtree export is unavailable');
+      }
+      d3DragBehavior = drag()
+        .container(() => viewport)
+        .filter(event => {
+          const target = event.target;
+          if (!target || !target.closest || !target.closest('[data-node-id]')) return false;
+          if (target.closest('button,input,textarea,select') || connectMode || spaceDown) return false;
+          return event.button == null || event.button === 0;
+        })
+        .on('start',startD3NodeDrag)
+        .on('drag',moveD3NodeDrag)
+        .on('end',finishD3NodeDrag);
+      d3DragReady = true;
+      rebuildD3NodeQuadtree();
+      bindD3NodeDrag();
+      const indicator = root && root.querySelector('[data-engine-status]');
+      if (indicator) {
+        indicator.textContent = 'D3 DRAG 3.0.0 / QUADTREE 3.0.1';
+        indicator.title = 'D3 drag 3.0.0 + D3 quadtree 3.0.1';
+      }
+      setStatus('D3 drag 3.0.0 / D3 Quadtree 3.0.1');
+      return true;
+    }).catch(error => {
+      d3DragReady = false;
+      d3Select = null;
+      d3DragBehavior = null;
+      d3Quadtree = null;
+      d3NodeIndex = null;
+      const indicator = root && root.querySelector('[data-engine-status]');
+      if (indicator) {
+        indicator.textContent = 'POINTER EVENTS / FALLBACK';
+        indicator.title = 'D3 could not be loaded; native Pointer Events remain active';
+      }
+      setStatus('D3 недоступен — используется Pointer Events.');
+      console.warn('FIELD CUT D3 drag initialization failed; native fallback remains active.',error);
+      return false;
+    });
+    return d3LoadPromise;
   }
 
   const EDGE_LANE_GAP = 34;
@@ -1112,6 +1330,7 @@
     }
     const node = event.target.closest('[data-node-id]');
     if (node) {
+      if (d3DragReady) return;
       if (event.button !== 0 || event.target.closest('button,input,textarea,select')) return;
       if (connectMode) return;
       if (!reorderMode && !spaceDown) {
@@ -1213,15 +1432,28 @@
     const scenes = getScenes();
     let target = null;
 
-    // Hit-test against the final model coordinates, not animated DOM rects.
-    // FLIP can move elements between slots; that must not move their drop zones.
-    for (let index=scenes.length-1; index>=0; index--) {
-      const scene = scenes[index];
-      if (scene.id === action.id) continue;
-      const point = layoutFor(scene.id);
-      if (worldX >= point.x && worldX <= point.x+NODE_W && worldY >= point.y && worldY <= point.y+NODE_H) {
-        target = scene;
-        break;
+    // D3 Quadtree narrows the target lookup to the nearest scene centre.
+    // The rectangle check retains the exact drop-zone semantics of the native path.
+    if (d3NodeIndex) {
+      const nearest = d3NodeIndex.find(worldX,worldY);
+      if (nearest && nearest.id !== action.id) {
+        const point = layoutFor(nearest.id);
+        if (worldX >= point.x && worldX <= point.x+NODE_W && worldY >= point.y && worldY <= point.y+NODE_H) {
+          target = scenes.find(scene => scene.id === nearest.id) || null;
+        }
+      }
+    }
+
+    // Preserve robust hit-testing when cards have been manually positioned very close together.
+    if (!target) {
+      for (let index=scenes.length-1; index>=0; index--) {
+        const scene = scenes[index];
+        if (scene.id === action.id) continue;
+        const point = layoutFor(scene.id);
+        if (worldX >= point.x && worldX <= point.x+NODE_W && worldY >= point.y && worldY <= point.y+NODE_H) {
+          target = scene;
+          break;
+        }
       }
     }
     if (!target) return;
@@ -1255,6 +1487,8 @@
       next.layout[action.id] = {...(next.layout[action.id] || {}),x:action.next.x,y:action.next.y};
       mapData = next;
       api.setDirectorNodeMap(mapData);
+      rebuildD3NodeQuadtree();
+      drawEdges();
       saveUIState();
     } else if (action.type === 'pan' && action.active) {
       saveUIState();
