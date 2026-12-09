@@ -180,8 +180,6 @@
     }
     const add = root.querySelector('[data-action="add-scene"]');
     if (add) add.textContent = t('＋ Сцена');
-    const arrange = root.querySelector('[data-action="arrange"]');
-    if (arrange) arrange.textContent = t('Горизонтальный порядок');
     const fit = root.querySelector('[data-action="fit"]');
     if (fit) fit.textContent = t('Вписать всё');
     const reset = root.querySelector('[data-action="reset"]');
@@ -256,7 +254,6 @@
         '<div class="dmap-tools-primary">' +
           '<button class="dmap-tool dmap-primary" data-action="add-scene">＋ Сцена</button>' +
           '<button class="dmap-tool" data-action="connect">＋ Связь</button>' +
-          '<button class="dmap-tool" data-action="arrange">Горизонтальный порядок</button>' +
         '</div>' +
         '<div class="dmap-tools-secondary">' +
           '<button class="dmap-tool" data-action="toggle-connections" aria-pressed="true">Связи: Вкл.</button>' +
@@ -444,8 +441,7 @@
     } else if (action === 'connect') {
       if (connectMode) cancelConnectionMode();
       else startConnectionMode();
-    } else if (action === 'arrange') autoArrange();
-    else if (action === 'toggle-connections') {
+    } else if (action === 'toggle-connections') {
       showConnections = !showConnections;
       updateToolbar();
       drawEdges();
@@ -528,6 +524,7 @@
         '<button type="button" class="dmap-node-handle" data-node-handle aria-label="' + esc(t('Перетащить сцену')) + '" title="' + esc(t('Перетащить для перестановки')) + '">⠿</button>' +
         '<span class="dmap-node-index"></span>' +
         '<button type="button" class="dmap-node-expand" data-node-expand="' + esc(scene.id) + '" aria-expanded="false" aria-label="' + esc(t('Показать кадры сцены')) + '">＋</button>' +
+        '<button type="button" class="dmap-node-connect" data-node-connect="' + esc(scene.id) + '" aria-label="' + esc(t('Создать связь от этой сцены')) + '" title="' + esc(t('Создать связь от этой сцены')) + '">↗</button>' +
         '<span class="dmap-node-dot"></span>' +
         '<button type="button" class="dmap-node-menu" data-node-menu="' + esc(scene.id) + '" aria-label="' + esc(t('Меню сцены')) + '" title="' + esc(t('Меню сцены')) + '">···</button>' +
       '</div>' +
@@ -562,6 +559,12 @@
       expand.textContent = expanded ? '−' : '＋';
       expand.setAttribute('aria-expanded',String(expanded));
       expand.setAttribute('aria-label',expanded ? t('Свернуть список кадров') : t('Показать кадры сцены'));
+    }
+    const connect = node.querySelector('[data-node-connect]');
+    if (connect) {
+      connect.dataset.nodeConnect = scene.id;
+      connect.setAttribute('aria-label',t('Создать связь от этой сцены') + ': ' + (scene.title || ''));
+      connect.title = t('Создать связь от этой сцены');
     }
     const details = node.querySelector('.dmap-node-details');
     if (details) details.hidden = !expanded;
@@ -1316,6 +1319,14 @@
       drawEdges();
       return;
     }
+    const connectButton = event.target.closest('[data-node-connect]');
+    if (connectButton) {
+      const id = connectButton.dataset.nodeConnect;
+      if (connectMode && connectSourceId === id) cancelConnectionMode();
+      else startConnectionMode(id);
+      event.preventDefault();
+      return;
+    }
     const shot = event.target.closest('[data-open-media]');
     if (shot) {
       if (typeof api.openMediaDetail === 'function') api.openMediaDetail(shot.dataset.openMedia,shot.dataset.openScene || null);
@@ -1521,28 +1532,19 @@
     onPointerUp(event);
   }
 
+
   function onWheel(event) {
-    if (event.ctrlKey || event.metaKey) {
-      event.preventDefault();
-      const rect = viewport.getBoundingClientRect();
-      zoomAt(event.clientX - rect.left,event.clientY - rect.top,event.deltaY < 0 ? 1.12 : 1/1.12);
-      return;
-    }
-    const deltaX = event.shiftKey ? event.deltaY : event.deltaX;
-    const deltaY = event.shiftKey ? 0 : event.deltaY;
-    if (!deltaX && !deltaY) return;
+    if (!event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
-    ui.view.x -= deltaX;
-    ui.view.y -= deltaY;
-    applyView();
-    saveUIState();
+    const rect = viewport.getBoundingClientRect();
+    zoomAt(event.clientX - rect.left,event.clientY - rect.top,event.deltaY < 0 ? 1.12 : 1/1.12);
   }
 
   function zoomAt(x,y,factor) {
     const oldZoom = ui.view.zoom || 1;
     const nextZoom = Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,oldZoom*factor));
-    const worldX = (x+viewport.scrollLeft-ui.view.x)/oldZoom;
-    const worldY = (y+viewport.scrollTop-ui.view.y)/oldZoom;
+    const worldX = (x-ui.view.x)/oldZoom;
+    const worldY = (y-ui.view.y)/oldZoom;
     ui.view.zoom = nextZoom;
     ui.view.x = x+viewport.scrollLeft-worldX*nextZoom;
     ui.view.y = y+viewport.scrollTop-worldY*nextZoom;
@@ -1600,31 +1602,19 @@
     saveUIState();
   }
 
-  function autoArrange() {
-    const scenes = getScenes();
-    if (!scenes.length) return;
-    const next = clone(mapData);
-    scenes.forEach((scene,index) => {
-      const previous = next.layout[scene.id] || {};
-      next.layout[scene.id] = {...previous,x:ORIGIN_X+index*GRID_X,y:ORIGIN_Y};
-    });
-    mapData = next;
-    api.setDirectorNodeMap(mapData);
-    render();
-    fitToView();
-    setStatus(t('Сцены выстроены в горизонтальную последовательность.'));
-  }
+  function autoArrange() { /* Removed: the scene lane follows the real scene order. */ }
 
-  function startConnectionMode() {
+
+  function startConnectionMode(sourceSceneId = null) {
     reorderMode = false;
     pinnedSceneId = null;
     hoveredSceneId = null;
     connectMode = true;
-    connectSourceId = null;
+    connectSourceId = sourceSceneId && getScene(sourceSceneId) ? sourceSceneId : null;
     selectedConnectionId = null;
     updateToolbar();
     renderNodes();
-    setStatus(t('Выбери исходную сцену, затем целевую.'));
+    setStatus(connectSourceId ? t('Теперь выбери целевую сцену.') : t('Выбери исходную сцену, затем целевую.'));
   }
 
   function cancelConnectionMode() {
