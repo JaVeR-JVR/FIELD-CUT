@@ -599,6 +599,7 @@
   const EDGE_ESCAPE = 18;
   const EDGE_ROUTE_MARGIN = 64;
   let fitFrame = 0;
+  let fitPending = false;
   let lastSceneSignature = null;
   let needsInitialFit = (ui.viewFitVersion || 0) < 2;
 
@@ -863,168 +864,46 @@
     );
   }
 
-  function uniqueSorted(values) {
-    const sorted = values.filter(Number.isFinite).sort((a,b) => a-b);
-    const result = [];
-    sorted.forEach(value => {
-      if (!result.length || Math.abs(value-result[result.length-1]) > 0.01) result.push(value);
-    });
-    return result;
-  }
-
   function createOrthogonalRouter(jobs,obstacles,bounds) {
-    const xValues = [];
-    const yValues = [];
-    jobs.forEach(job => {
-      xValues.push(job.startStub.x,job.endStub.x,job.laneStart.x,job.laneEnd.x);
-      yValues.push(job.startStub.y,job.endStub.y,job.laneStart.y,job.laneEnd.y);
-    });
-    obstacles.forEach(rect => {
-      xValues.push(rect.left-8,rect.right+8);
-      yValues.push(rect.top-8,rect.bottom+8);
-    });
-    xValues.push(bounds.minX+4,bounds.maxX-4);
-    yValues.push(bounds.minY+4,bounds.maxY-4);
+    return {
+      route(start,goal,preferredSign) {
+        if (!segmentBlocked(start,goal,obstacles)) return [{x:start.x,y:start.y},{x:goal.x,y:goal.y}];
 
-    const xs = uniqueSorted(xValues);
-    const ys = uniqueSorted(yValues);
-    const nx = xs.length;
-    const ny = ys.length;
-    const total = nx*ny;
-    const xIndex = new Map(xs.map((value,index) => [value.toFixed(3),index]));
-    const yIndex = new Map(ys.map((value,index) => [value.toFixed(3),index]));
-    const passable = new Uint8Array(total);
-    const horizontal = new Uint8Array(Math.max(0,(nx-1)*ny));
-    const vertical = new Uint8Array(Math.max(0,nx*(ny-1)));
-
-    for (let yi=0; yi<ny; yi++) {
-      for (let xi=0; xi<nx; xi++) {
-        const id = yi*nx+xi;
-        if (!pointBlocked({x:xs[xi],y:ys[yi]},obstacles)) passable[id] = 1;
-      }
-    }
-
-    for (let yi=0; yi<ny; yi++) {
-      for (let xi=0; xi<nx-1; xi++) {
-        const id = yi*nx+xi;
-        const nextId = id+1;
-        if (passable[id] && passable[nextId] &&
-            !segmentBlocked({x:xs[xi],y:ys[yi]},{x:xs[xi+1],y:ys[yi]},obstacles)) {
-          horizontal[yi*(nx-1)+xi] = 1;
-        }
-      }
-    }
-    for (let yi=0; yi<ny-1; yi++) {
-      for (let xi=0; xi<nx; xi++) {
-        const id = yi*nx+xi;
-        const nextId = id+nx;
-        if (passable[id] && passable[nextId] &&
-            !segmentBlocked({x:xs[xi],y:ys[yi]},{x:xs[xi],y:ys[yi+1]},obstacles)) {
-          vertical[yi*nx+xi] = 1;
-        }
-      }
-    }
-
-    function heapPush(heap,item) {
-      let index = heap.length;
-      heap.push(item);
-      while (index > 0) {
-        const parent = (index-1)>>1;
-        if (heap[parent].f <= item.f) break;
-        heap[index] = heap[parent];
-        index = parent;
-      }
-      heap[index] = item;
-    }
-
-    function heapPop(heap) {
-      if (!heap.length) return null;
-      const first = heap[0];
-      const last = heap.pop();
-      if (heap.length) {
-        let index = 0;
-        while (true) {
-          const left = index*2+1;
-          const right = left+1;
-          if (left >= heap.length) break;
-          let child = left;
-          if (right < heap.length && heap[right].f < heap[left].f) child = right;
-          if (heap[child].f >= last.f) break;
-          heap[index] = heap[child];
-          index = child;
-        }
-        heap[index] = last;
-      }
-      return first;
-    }
-
-    function route(start,goal,preferredSign) {
-      const startX = xIndex.get(start.x.toFixed(3));
-      const startY = yIndex.get(start.y.toFixed(3));
-      const goalX = xIndex.get(goal.x.toFixed(3));
-      const goalY = yIndex.get(goal.y.toFixed(3));
-      if ([startX,startY,goalX,goalY].some(value => value == null)) return null;
-
-      const startId = startY*nx+startX;
-      const goalId = goalY*nx+goalX;
-      if (!passable[startId] || !passable[goalId]) return null;
-      if (startId === goalId) return [{x:start.x,y:start.y}];
-
-      const gScore = new Float64Array(total);
-      gScore.fill(Infinity);
-      const cameFrom = new Int32Array(total);
-      cameFrom.fill(-1);
-      const closed = new Uint8Array(total);
-      const heap = [];
-      const heuristic = (xi,yi) => Math.abs(xs[xi]-goal.x)+Math.abs(ys[yi]-goal.y);
-      gScore[startId] = 0;
-      heapPush(heap,{id:startId,f:heuristic(startX,startY)});
-
-      while (heap.length) {
-        const current = heapPop(heap);
-        const id = current.id;
-        if (closed[id]) continue;
-        if (id === goalId) {
-          const routeIds = [goalId];
-          let cursor = goalId;
-          while (cursor !== startId && cameFrom[cursor] >= 0) {
-            cursor = cameFrom[cursor];
-            routeIds.push(cursor);
-          }
-          routeIds.reverse();
-          return simplifyRoutePoints(routeIds.map(pointId => ({
-            x:xs[pointId%nx],
-            y:ys[Math.floor(pointId/nx)]
-          })));
-        }
-
-        closed[id] = 1;
-        const xi = id%nx;
-        const yi = Math.floor(id/nx);
-        const neighbours = [];
-        if (xi > 0 && horizontal[yi*(nx-1)+xi-1]) neighbours.push(id-1);
-        if (xi < nx-1 && horizontal[yi*(nx-1)+xi]) neighbours.push(id+1);
-        if (yi > 0 && vertical[(yi-1)*nx+xi]) neighbours.push(id-nx);
-        if (yi < ny-1 && vertical[yi*nx+xi]) neighbours.push(id+nx);
-
-        neighbours.forEach(nextId => {
-          if (closed[nextId]) return;
-          const nextX = nextId%nx;
-          const nextY = Math.floor(nextId/nx);
-          const dx = Math.abs(xs[nextX]-xs[xi]);
-          const dy = Math.abs(ys[nextY]-ys[yi]);
-          const away = dy && (ys[nextY]-ys[yi])*preferredSign < 0 ? dy*0.55 : 0;
-          const tentative = gScore[id] + dx + dy + away;
-          if (tentative >= gScore[nextId]) return;
-          cameFrom[nextId] = id;
-          gScore[nextId] = tentative;
-          heapPush(heap,{id:nextId,f:tentative+heuristic(nextX,nextY)});
+        const candidates = new Set([start.x]);
+        obstacles.forEach(rect => {
+          candidates.add(rect.left-12);
+          candidates.add(rect.right+12);
         });
-      }
-      return null;
-    }
+        // A handful of nearby alternatives are useful when a card touches the
+        // source stub but does not block the full vertical corridor.
+        for (let distance=32; distance<=Math.max(160,bounds.maxX-bounds.minX); distance+=32) {
+          candidates.add(start.x-distance);
+          candidates.add(start.x+distance);
+        }
 
-    return {route};
+        const ordered = [...candidates]
+          .filter(Number.isFinite)
+          .sort((a,b) => Math.abs(a-start.x)-Math.abs(b-start.x) || a-b);
+
+        for (const x of ordered) {
+          const points = [
+            {x:start.x,y:start.y},
+            {x,y:start.y},
+            {x,y:goal.y},
+            {x:goal.x,y:goal.y}
+          ];
+          let blocked = false;
+          for (let index=1; index<points.length; index++) {
+            if (segmentBlocked(points[index-1],points[index],obstacles)) {
+              blocked = true;
+              break;
+            }
+          }
+          if (!blocked) return simplifyRoutePoints(points);
+        }
+        return null;
+      }
+    };
   }
 
   function simplifyRoutePoints(points) {
@@ -1375,7 +1254,6 @@
       next.layout[action.id] = {...(next.layout[action.id] || {}),x:action.next.x,y:action.next.y};
       mapData = next;
       api.setDirectorNodeMap(mapData);
-      scheduleFitToView();
       saveUIState();
     } else if (action.type === 'pan' && action.active) {
       saveUIState();
@@ -1452,11 +1330,12 @@
   }
 
   function fitInitialViewIfNeeded() {
-    if (!needsInitialFit || !root || root.hidden || !getScenes().length) return;
+    if ((!needsInitialFit && !fitPending) || !root || root.hidden || !getScenes().length) return;
     scheduleFitToView();
   }
 
   function scheduleFitToView() {
+    fitPending = true;
     if (fitFrame) cancelAnimationFrame(fitFrame);
     fitFrame = requestAnimationFrame(() => {
       fitFrame = 0;
@@ -1480,6 +1359,7 @@
     ui.view.x = viewport.clientWidth/2-centerX*ui.view.zoom;
     ui.view.y = viewport.clientHeight/2-centerY*ui.view.zoom;
     needsInitialFit = false;
+    fitPending = false;
     ui.viewFitVersion = 2;
     applyView();
     saveUIState();
